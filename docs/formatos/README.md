@@ -21,3 +21,4 @@ de arquivo".
 | padrão tático (`.toml`, `mychess-pattern`; formato próprio) | [`padrao-mychess.md`](padrao-mychess.md) | implementado (M6-2a/b) |
 | `.ssp` (spelling) | [`spelling-ssp.md`](spelling-ssp.md) | núcleo implementado (M6-3a) |
 | `.spf` (fotos de jogadores) | [`spf-fotos.md`](spf-fotos.md) | leitor implementado (M6-3a) |
+| estudo (`.pgn` + `.study.toml`, `mychess-study`; formato próprio) | [`estudo-mychess.md`](estudo-mychess.md) | proposto (M10-1b) |

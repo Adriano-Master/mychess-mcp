@@ -4,7 +4,7 @@ use iced::widget::{button, column, container, pane_grid, stack, text};
 use iced::{Element, Length};
 
 use super::{
-    analysis, annotate_dialog, arena_panel, book_panel, browser, dialogs, game_list, graph,
+    analysis, annotate_dialog, arena_panel, assistant_panel, book_panel, browser, dialogs, game_list, graph,
     menu_bar, notation, notation_panel, online_panel, pane_tabs, panes, report_panel, ribbon,
     status_bar, tablebase_panel, tournament_panel, tree,
 };

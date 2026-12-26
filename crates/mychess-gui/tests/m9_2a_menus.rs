@@ -232,6 +232,7 @@ fn the_tools_menu_keeps_engines_analysis_openings_and_annotation_after_m9_7() {
             "item:menu-tools-analysis-window",
             "item:menu-tools-graph",
             "item:menu-tools-tablebase",
+            "item:menu-tools-assistant",
             "group:menu-group-openings",
             "item:menu-tools-tree",
             "item:menu-tools-book",

@@ -26,8 +26,10 @@ fluxo de dados unidirecional:
 | Model | `mychess-pgn` | PGN/EPD (leitura sobre `pgn-reader`, escrita própria) |
 | Model | `mychess-db` | Bancos SI4 compatíveis com o Scid, buscas, árvore, manutenção |
 | Model | `mychess-engine` | Engines UCI e XBoard |
+| Model | `mychess-llm` | Cliente de LLM: Anthropic (`/v1/messages`) e servidores compatíveis com OpenAI (Ollama, LM Studio), M10-3 (ADR 0021) |
 | Controller | `mychess-app` | `AppState`, `Message`, `update(&mut AppState, Message) -> Vec<Effect>` (puro) e `perform(Effect) -> Message` (async) |
 | View | `mychess-gui` | iced 0.14, binário `mychess` |
+| Casca | `mychess-mcp` (M10) | Servidor MCP por stdio para LLMs, binário `mychess-mcp` (ADR 0020); adaptador sobre `mychess_app::llm_tools` (ferramentas compartilhadas com o painel Assistente), nunca o MVU |
 
 As dependências só apontam para baixo. A GUI só conhece `mychess-app` e
 `mychess-core`, e nada abaixo dela depende de iced. O `cargo xtask arch`
@@ -104,6 +106,8 @@ Carregadas automaticamente conforme os arquivos tocados:
 - `gui-iced`: `mychess-gui`.
 - `formatos-binarios`: `mychess-db` e `docs/formatos/`.
 - `engines`: `mychess-engine`.
+- `mcp`: `mychess-mcp`.
+- `assistente`: `mychess-llm`, `mychess_app::{assistant, llm_tools}` e o painel Assistente.
 - `dependencias-e-licencas`: `Cargo.toml`, `deny.toml`, `assets/`.
 - `referencia-scid`: `reference/`.
 - `multiplataforma`: sempre.

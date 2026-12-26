@@ -153,6 +153,8 @@ pub enum PrefChange {
     Fics(Box<crate::fics::FicsPrefs>),
     /// The `[tablebase]` table (spec M8-8, D2562); the folders are limited.
     Tablebase(Box<crate::tablebase::TablebasePrefs>),
+    /// The `[assistant]` table (spec M10-3, D4940); numbers are limited.
+    Assistant(Box<crate::assistant::AssistantPrefs>),
     /// The `[sound]` table (spec M8-11, D2804); the volume is limited.
     Sound(crate::sound::SoundPrefs),
     /// The arrangement of the panels (`None` restores the default).
@@ -274,6 +276,7 @@ impl PrefChange {
             PrefChange::Online(v) => *prefs.online = v.sanitized(),
             PrefChange::Fics(v) => *prefs.fics = v.sanitized(),
             PrefChange::Tablebase(v) => *prefs.tablebase = v.sanitized(),
+            PrefChange::Assistant(v) => *prefs.assistant = v.sanitized(),
             PrefChange::Sound(v) => *prefs.sound = v.sanitized(),
             PrefChange::Layout(v) => prefs.layout = v.filter(LayoutNode::is_valid),
             PrefChange::SaveLayoutSlot {

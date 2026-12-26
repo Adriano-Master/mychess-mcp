@@ -251,6 +251,7 @@ fn statistics_and_tools_menus_hold_the_commands_the_spec_names() {
                         "menu-tools-analysis-window",
                         "menu-tools-graph",
                         "menu-tools-tablebase",
+                        "menu-tools-assistant",
                     ],
                 ),
                 (
@@ -286,6 +287,8 @@ fn the_analysis_windows_group_of_tools_holds_analysis_only() {
         "menu-tools-analysis-window",
         "menu-tools-graph",
         "menu-tools-tablebase",
+        // The assistant reads and annotates the game (spec M10-3d, D4964).
+        "menu-tools-assistant",
     ]
     .into();
     for key in items {

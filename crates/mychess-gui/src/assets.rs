@@ -37,6 +37,7 @@ macro_rules! ftl_files {
         "opening_trainer",
         "calvar",
         "tablebase",
+        "assistant",
         "sound",
         "eboard",
         "tactics",

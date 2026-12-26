@@ -19,6 +19,7 @@ const TOURNAMENT_RATIO: f32 = 0.45;
 const REPORT_RATIO: f32 = 0.5;
 const BOOK_RATIO: f32 = 0.5;
 const TABLEBASE_RATIO: f32 = 0.6;
+const ASSISTANT_RATIO: f32 = 0.6;
 /// Share of the arrangement kept by the panels of spec M6-4 (crosstable,
 /// statistics, rating graph, piece tracker) when they open to the right.
 const TOOL_PANE_RATIO: f32 = 0.55;
@@ -256,6 +257,7 @@ impl LayoutNode {
             PaneKind::Report => self.wrapped(SplitAxis::Horizontal, REPORT_RATIO, kind),
             PaneKind::Book => self.wrapped(SplitAxis::Horizontal, BOOK_RATIO, kind),
             PaneKind::Tablebase => self.wrapped(SplitAxis::Horizontal, TABLEBASE_RATIO, kind),
+            PaneKind::Assistant => self.wrapped(SplitAxis::Horizontal, ASSISTANT_RATIO, kind),
             PaneKind::Crosstable
             | PaneKind::FilterStats
             | PaneKind::RatingGraph

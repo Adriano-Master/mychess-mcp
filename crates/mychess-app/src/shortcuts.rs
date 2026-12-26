@@ -184,6 +184,9 @@ pub enum Action {
     /// Shows or hides the EPD panel (the front-end's business; spec M7-5c,
     /// D3850: no default key).
     ToggleEpdPane,
+    /// Shows or hides the AI assistant panel (the front-end's business; spec
+    /// M10-3, D4960: no default key).
+    ToggleAssistantPane,
     /// Loads the first record of the active EPD file (spec M7-5c, D3851).
     EpdFirst,
     /// Loads the previous record of the active EPD file.
@@ -399,6 +402,11 @@ const BASE_NAMES: &[(Action, &str, &str)] = &[
         Action::ToggleEpdPane,
         "ToggleEpdPane",
         "action-toggle-epd-pane",
+    ),
+    (
+        Action::ToggleAssistantPane,
+        "ToggleAssistantPane",
+        "action-toggle-assistant-pane",
     ),
     (Action::EpdFirst, "EpdFirst", "action-epd-first"),
     (Action::EpdPrev, "EpdPrev", "action-epd-prev"),

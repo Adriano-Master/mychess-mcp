@@ -1,0 +1,1206 @@
+---
+source: crates/mychess-mcp/tests/contract_protocol.rs
+expression: "serde_json::to_string_pretty(&tools).expect(\"json\")"
+---
+[
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Analyze with an engine"
+    },
+    "description": "Analyze a position with a chess engine. Give a FEN, or moves from the start position (or from the FEN). Returns up to multipv lines (default 3), each with a score, the principal variation in SAN and UCI, and win/draw/loss when the engine gives it. Scores are in pawns from WHITE's point of view; score.side_to_move is the same value from the side to move. Default search 3 s; ask for more only when needed. candidates restricts the search to those moves. Quote the engine and depth.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "description": "Restrict the search to these moves (SAN or UCI).",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "depth": {
+          "description": "Search depth in plies (at most 40).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "engine": {
+          "description": "Engine name, as `engine_list` shows it. Default: the default engine.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fen": {
+          "description": "FEN of the position. Default: the standard start position. `moves` are\nplayed from it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moves": {
+          "description": "Moves (SAN or UCI) played from `fen` or from the start position.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "multipv": {
+          "description": "Number of lines, 1 to 5 (default 3).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "nodes": {
+          "description": "Search this many nodes (at most 1000000000).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "seconds": {
+          "description": "Search time in seconds (default 3, at most the limit of\n`engine_list`).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "engine_analyze",
+    "outputSchema": {
+      "$defs": {
+        "AnalysisLine": {
+          "description": "One line of the analysis.",
+          "properties": {
+            "pv_san": {
+              "description": "The principal variation in SAN (validated).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "pv_uci": {
+              "description": "The same moves in UCI.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "rank": {
+              "description": "1 is the best line.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "score": {
+              "$ref": "#/$defs/Score",
+              "description": "The evaluation."
+            },
+            "wdl": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Wdl"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Win/draw/loss, when the engine gives it."
+            }
+          },
+          "required": [
+            "rank",
+            "score",
+            "pv_san",
+            "pv_uci"
+          ],
+          "type": "object"
+        },
+        "EngineRef": {
+          "description": "Which engine answered.",
+          "properties": {
+            "id": {
+              "description": "The name in the list (what `engine` takes).",
+              "type": "string"
+            },
+            "name": {
+              "description": "The name the engine announced.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "id"
+          ],
+          "type": "object"
+        },
+        "Score": {
+          "description": "An evaluation.",
+          "properties": {
+            "cp": {
+              "description": "Centipawns, from White's point of view.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "mate": {
+              "description": "Mate in this many moves; positive: White mates, negative: Black mates.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "side_to_move": {
+              "description": "The same value from the point of view of the side to move.",
+              "type": "string"
+            },
+            "text": {
+              "description": "`+0.35`, `-1.20`, `#3`, `#-2`: from White's point of view.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "side_to_move"
+          ],
+          "type": "object"
+        },
+        "Status": {
+          "description": "How the position stands by the rules.",
+          "oneOf": [
+            {
+              "const": "ongoing",
+              "description": "The game goes on.",
+              "type": "string"
+            },
+            {
+              "const": "checkmate",
+              "description": "The side to move is mated.",
+              "type": "string"
+            },
+            {
+              "const": "stalemate",
+              "description": "The side to move has no move and is not in check.",
+              "type": "string"
+            },
+            {
+              "const": "insufficient_material",
+              "description": "Neither side can mate.",
+              "type": "string"
+            },
+            {
+              "const": "fifty_moves",
+              "description": "100 halfmoves without a capture or pawn move.",
+              "type": "string"
+            },
+            {
+              "const": "repetition",
+              "description": "Threefold repetition (only detected with `moves`).",
+              "type": "string"
+            }
+          ]
+        },
+        "Wdl": {
+          "description": "Win/draw/loss expectation in per mille, from White's point of view.",
+          "properties": {
+            "draw": {
+              "description": "Draw.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "loss": {
+              "description": "Black wins.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "win": {
+              "description": "White wins.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "win",
+            "draw",
+            "loss"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "depth": {
+          "description": "Depth of the lines.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "engine": {
+          "$ref": "#/$defs/EngineRef",
+          "description": "The engine."
+        },
+        "fen": {
+          "description": "The position searched.",
+          "type": "string"
+        },
+        "lines": {
+          "description": "The lines, best first; empty for a finished game.",
+          "items": {
+            "$ref": "#/$defs/AnalysisLine"
+          },
+          "type": "array"
+        },
+        "nodes": {
+          "description": "Nodes searched.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partial": {
+          "description": "The search was stopped by the deadline before it ended by itself.",
+          "type": "boolean"
+        },
+        "seldepth": {
+          "description": "Selective depth, when reported.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "How the position stands; a finished game is not searched."
+        },
+        "time_ms": {
+          "description": "Time spent in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "engine",
+        "fen",
+        "status",
+        "depth",
+        "nodes",
+        "time_ms",
+        "partial",
+        "lines"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List the engines"
+    },
+    "description": "List the chess engines this tool can use, by name: protocol, which one is the default, whether it is running now, whether its program was found, and its threads and hash. Also returns the limits of engine_analyze (seconds, depth, multipv). Engines are only chosen by name; no tool starts an arbitrary program.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "name": "engine_list",
+    "outputSchema": {
+      "$defs": {
+        "AnalyzeLimits": {
+          "description": "The limits of `engine_analyze`.",
+          "properties": {
+            "max_depth": {
+              "description": "Deepest search in plies.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_multipv": {
+              "description": "Most lines.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_seconds": {
+              "description": "Longest search in seconds.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "max_seconds",
+            "max_depth",
+            "max_multipv"
+          ],
+          "type": "object"
+        },
+        "EngineInfo": {
+          "description": "One engine of `engine_list`.",
+          "properties": {
+            "available": {
+              "description": "Whether its program was found on disk.",
+              "type": "boolean"
+            },
+            "default": {
+              "description": "Whether it is the engine used when none is named.",
+              "type": "boolean"
+            },
+            "hash_mb": {
+              "description": "Hash in MiB (the saved setting, limited by the ceiling).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The name to give to `engine_analyze`.",
+              "type": "string"
+            },
+            "protocol": {
+              "description": "`\"uci\"` or `\"xboard\"`.",
+              "type": "string"
+            },
+            "running": {
+              "description": "Whether its process is running now.",
+              "type": "boolean"
+            },
+            "threads": {
+              "description": "Threads it will use (the saved setting, limited by the ceiling).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "protocol",
+            "default",
+            "running",
+            "available"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "engines": {
+          "description": "The engines, in the order of the configuration.",
+          "items": {
+            "$ref": "#/$defs/EngineInfo"
+          },
+          "type": "array"
+        },
+        "limits": {
+          "$ref": "#/$defs/AnalyzeLimits",
+          "description": "The limits of `engine_analyze`."
+        }
+      },
+      "required": [
+        "engines",
+        "limits"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Validate moves"
+    },
+    "description": "Check chess moves before using them. Give a list of moves (SAN or UCI) or PGN movetext like \"1.e4 e5 2.Nf3\", optionally from a FEN (default: the start position). Returns each move in canonical SAN and UCI with the FEN after it. An invalid move is not an error: valid=false, with its index, the reason and all legal moves at that point. Tolerant by default (0-0, e8Q, Nbd7); strict=true requires canonical SAN. At most 1000 moves; null moves are refused.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "fen": {
+          "description": "FEN to start from. Default: the standard start position.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moves": {
+          "description": "Moves in SAN or UCI (up to 1000). Give exactly one of `moves` and\n`movetext`.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "movetext": {
+          "description": "PGN movetext such as \"1.e4 e5 2.Nf3\". Only the main line is read;\ncomments, NAGs and variations are ignored with a warning.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strict": {
+          "description": "Require canonical SAN (default false: tolerant, accepts 0-0, e8Q, UCI).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "moves_validate",
+    "outputSchema": {
+      "$defs": {
+        "MoveProblem": {
+          "description": "The first move that was refused.",
+          "properties": {
+            "fen": {
+              "description": "The position where the move was tried.",
+              "type": "string"
+            },
+            "index": {
+              "description": "Zero-based index in the list.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "input": {
+              "description": "The text as given.",
+              "type": "string"
+            },
+            "legal_moves": {
+              "description": "Every legal move in SAN at that point.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "reason": {
+              "$ref": "#/$defs/Reason",
+              "description": "Why it was refused."
+            }
+          },
+          "required": [
+            "index",
+            "input",
+            "reason",
+            "legal_moves",
+            "fen"
+          ],
+          "type": "object"
+        },
+        "Reason": {
+          "description": "Why a move was refused.",
+          "oneOf": [
+            {
+              "const": "illegal",
+              "description": "Not legal in the position.",
+              "type": "string"
+            },
+            {
+              "const": "ambiguous",
+              "description": "More than one legal move matches.",
+              "type": "string"
+            },
+            {
+              "const": "unparsable",
+              "description": "Not move-shaped (or not canonical, with `strict`).",
+              "type": "string"
+            },
+            {
+              "const": "game_over",
+              "description": "The game is over: there is no legal move.",
+              "type": "string"
+            },
+            {
+              "const": "null_move",
+              "description": "Null moves are refused.",
+              "type": "string"
+            }
+          ]
+        },
+        "Status": {
+          "description": "How the position stands by the rules.",
+          "oneOf": [
+            {
+              "const": "ongoing",
+              "description": "The game goes on.",
+              "type": "string"
+            },
+            {
+              "const": "checkmate",
+              "description": "The side to move is mated.",
+              "type": "string"
+            },
+            {
+              "const": "stalemate",
+              "description": "The side to move has no move and is not in check.",
+              "type": "string"
+            },
+            {
+              "const": "insufficient_material",
+              "description": "Neither side can mate.",
+              "type": "string"
+            },
+            {
+              "const": "fifty_moves",
+              "description": "100 halfmoves without a capture or pawn move.",
+              "type": "string"
+            },
+            {
+              "const": "repetition",
+              "description": "Threefold repetition (only detected with `moves`).",
+              "type": "string"
+            }
+          ]
+        },
+        "ValidatedMove": {
+          "description": "A move accepted by `moves_validate`.",
+          "properties": {
+            "fen_after": {
+              "description": "The position after the move.",
+              "type": "string"
+            },
+            "input": {
+              "description": "The move as given (for movetext: the token without its number).",
+              "type": "string"
+            },
+            "ply": {
+              "description": "Halfmoves played in the game after this move (0 = start position).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "san": {
+              "description": "Canonical SAN.",
+              "type": "string"
+            },
+            "uci": {
+              "description": "UCI notation.",
+              "type": "string"
+            },
+            "warnings": {
+              "description": "Tolerated irregularities.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "input",
+            "san",
+            "uci",
+            "ply",
+            "fen_after"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoveProblem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The first refused move."
+        },
+        "final_fen": {
+          "description": "The position after the accepted moves.",
+          "type": "string"
+        },
+        "moves": {
+          "description": "The accepted moves (those before `error`, if any).",
+          "items": {
+            "$ref": "#/$defs/ValidatedMove"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "The status of `final_fen`, as in `position_describe`."
+        },
+        "valid": {
+          "description": "Whether every move was accepted.",
+          "type": "boolean"
+        },
+        "warnings": {
+          "description": "What the movetext reader ignored.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "valid",
+        "moves",
+        "final_fen",
+        "status"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Describe a position"
+    },
+    "description": "Describe a chess position with verifiable facts: side to move, status (mate, stalemate, draw rules), all legal moves in SAN, an ASCII board, material balance in pawns (P1 N3 B3 R5 Q9) and game phase. Give a FEN, or moves from the start position (or from the FEN), or both. detail=\"full\" adds pawn structure and tactical motifs (pins, skewers, forks, discovered attacks, hanging pieces); it counts as evaluation help and is locked during an online game. Use it before making claims about a position.",
+    "inputSchema": {
+      "$defs": {
+        "Detail": {
+          "description": "How much `position_describe` reports.",
+          "oneOf": [
+            {
+              "const": "basic",
+              "description": "Facts only (default). Free of the online-game lock.",
+              "type": "string"
+            },
+            {
+              "const": "full",
+              "description": "Adds pawn structure and tactical motifs (counts as evaluation help).",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Detail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "\"basic\" (default) or \"full\" (structure and tactical motifs)."
+        },
+        "fen": {
+          "description": "FEN of the position (X-FEN and Shredder-FEN accepted). Default: the\nstandard start position. `moves` are played from it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moves": {
+          "description": "Moves (SAN or UCI, tolerant) played from `fen` or from the start\nposition, up to 1000. Needed for repetition detection.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "position_describe",
+    "outputSchema": {
+      "$defs": {
+        "Counts": {
+          "description": "Piece counts of one side (the king is not counted).",
+          "properties": {
+            "bishops": {
+              "description": "Bishops.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "knights": {
+              "description": "Knights.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pawns": {
+              "description": "Pawns.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "queens": {
+              "description": "Queens.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rooks": {
+              "description": "Rooks.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "pawns",
+            "knights",
+            "bishops",
+            "rooks",
+            "queens"
+          ],
+          "type": "object"
+        },
+        "Involved": {
+          "description": "A piece that takes part in a motif.",
+          "properties": {
+            "piece": {
+              "description": "The piece as a FEN letter: uppercase is White, lowercase Black.",
+              "type": "string"
+            },
+            "role": {
+              "description": "Its part: pin (`pinner`, `pinned`, `behind`), skewer (`attacker`,\n`front`, `back`), fork (`forker`, `victim`), discovered attack\n(`slider`, `target`, `moved`), hanging (`attacker`, `target`).",
+              "type": "string"
+            },
+            "square": {
+              "description": "Its square, such as \"e4\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "role",
+            "piece",
+            "square"
+          ],
+          "type": "object"
+        },
+        "Material": {
+          "description": "Material of both sides.",
+          "properties": {
+            "balance": {
+              "description": "White minus Black in pawns (P1 N3 B3 R5 Q9); positive favours White.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "black": {
+              "$ref": "#/$defs/Counts",
+              "description": "Black's pieces."
+            },
+            "white": {
+              "$ref": "#/$defs/Counts",
+              "description": "White's pieces."
+            }
+          },
+          "required": [
+            "white",
+            "black",
+            "balance"
+          ],
+          "type": "object"
+        },
+        "Motif": {
+          "description": "A tactical motif found by a static detector (D4750).",
+          "properties": {
+            "involved": {
+              "description": "The pieces involved, the active one first.",
+              "items": {
+                "$ref": "#/$defs/Involved"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "$ref": "#/$defs/MotifKind",
+              "description": "The kind."
+            },
+            "side": {
+              "$ref": "#/$defs/Side",
+              "description": "The side that exerts the motif (the pinner, the forker, the capturer)."
+            }
+          },
+          "required": [
+            "kind",
+            "side",
+            "involved"
+          ],
+          "type": "object"
+        },
+        "MotifKind": {
+          "description": "The kind of a tactical motif.",
+          "oneOf": [
+            {
+              "const": "pin",
+              "description": "A piece cannot move without exposing a more valuable one.",
+              "type": "string"
+            },
+            {
+              "const": "skewer",
+              "description": "A valuable piece must move and exposes the piece behind it.",
+              "type": "string"
+            },
+            {
+              "const": "fork",
+              "description": "One piece attacks two or more worthwhile targets.",
+              "type": "string"
+            },
+            {
+              "const": "discovered_attack",
+              "description": "The last move opened a line of a slider on an enemy piece.",
+              "type": "string"
+            },
+            {
+              "const": "hanging",
+              "description": "A piece that a capture wins material from (static exchange).",
+              "type": "string"
+            }
+          ]
+        },
+        "Motifs": {
+          "description": "The motifs of both sides.",
+          "properties": {
+            "discovered_attacks": {
+              "description": "Discovered attacks created by the last move of `moves` (empty when no\nmoves were given).",
+              "items": {
+                "$ref": "#/$defs/Motif"
+              },
+              "type": "array"
+            },
+            "forks": {
+              "description": "Forks.",
+              "items": {
+                "$ref": "#/$defs/Motif"
+              },
+              "type": "array"
+            },
+            "hanging": {
+              "description": "Pieces that a capture wins material from (static exchange evaluation).",
+              "items": {
+                "$ref": "#/$defs/Motif"
+              },
+              "type": "array"
+            },
+            "pins": {
+              "description": "Pins.",
+              "items": {
+                "$ref": "#/$defs/Motif"
+              },
+              "type": "array"
+            },
+            "skewers": {
+              "description": "Skewers.",
+              "items": {
+                "$ref": "#/$defs/Motif"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "pins",
+            "skewers",
+            "forks",
+            "discovered_attacks",
+            "hanging"
+          ],
+          "type": "object"
+        },
+        "Phase": {
+          "description": "The phase of the game (`tactics::phase`).",
+          "oneOf": [
+            {
+              "const": "opening",
+              "description": "Nearly all the pieces are on the board.",
+              "type": "string"
+            },
+            {
+              "const": "middlegame",
+              "description": "In between.",
+              "type": "string"
+            },
+            {
+              "const": "endgame",
+              "description": "Little material is left.",
+              "type": "string"
+            }
+          ]
+        },
+        "Side": {
+          "description": "A side of the board.",
+          "oneOf": [
+            {
+              "const": "white",
+              "description": "White.",
+              "type": "string"
+            },
+            {
+              "const": "black",
+              "description": "Black.",
+              "type": "string"
+            }
+          ]
+        },
+        "Sides": {
+          "description": "One value per side.",
+          "properties": {
+            "black": {
+              "description": "Black's value.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "white": {
+              "description": "White's value.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "white",
+            "black"
+          ],
+          "type": "object"
+        },
+        "Sides2": {
+          "description": "One value per side.",
+          "properties": {
+            "black": {
+              "description": "Black's value.",
+              "type": "boolean"
+            },
+            "white": {
+              "description": "White's value.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "white",
+            "black"
+          ],
+          "type": "object"
+        },
+        "Sides3": {
+          "description": "One value per side.",
+          "properties": {
+            "black": {
+              "description": "Black's value.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "white": {
+              "description": "White's value.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "white",
+            "black"
+          ],
+          "type": "object"
+        },
+        "Status": {
+          "description": "How the position stands by the rules.",
+          "oneOf": [
+            {
+              "const": "ongoing",
+              "description": "The game goes on.",
+              "type": "string"
+            },
+            {
+              "const": "checkmate",
+              "description": "The side to move is mated.",
+              "type": "string"
+            },
+            {
+              "const": "stalemate",
+              "description": "The side to move has no move and is not in check.",
+              "type": "string"
+            },
+            {
+              "const": "insufficient_material",
+              "description": "Neither side can mate.",
+              "type": "string"
+            },
+            {
+              "const": "fifty_moves",
+              "description": "100 halfmoves without a capture or pawn move.",
+              "type": "string"
+            },
+            {
+              "const": "repetition",
+              "description": "Threefold repetition (only detected with `moves`).",
+              "type": "string"
+            }
+          ]
+        },
+        "Structure": {
+          "description": "Pawn structure and king safety (static, `mychess_core::tactics`).",
+          "properties": {
+            "bishop_pair": {
+              "$ref": "#/$defs/Sides2",
+              "description": "Whether the side owns two or more bishops of opposite square colour."
+            },
+            "doubled_pawns": {
+              "$ref": "#/$defs/Sides",
+              "description": "Squares of the doubled pawns."
+            },
+            "exposed_king": {
+              "$ref": "#/$defs/Sides2",
+              "description": "Whether the king has lost its pawn cover."
+            },
+            "isolated_pawns": {
+              "$ref": "#/$defs/Sides",
+              "description": "Squares of the isolated pawns."
+            },
+            "king_shield": {
+              "$ref": "#/$defs/Sides3",
+              "description": "Number of pawns shielding the king."
+            },
+            "passed_pawns": {
+              "$ref": "#/$defs/Sides",
+              "description": "Squares of the passed pawns."
+            }
+          },
+          "required": [
+            "passed_pawns",
+            "isolated_pawns",
+            "doubled_pawns",
+            "bishop_pair",
+            "exposed_king",
+            "king_shield"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "board": {
+          "description": "ASCII diagram from White's side with coordinates.",
+          "type": "string"
+        },
+        "fen": {
+          "description": "The position as FEN.",
+          "type": "string"
+        },
+        "fullmove": {
+          "description": "The move number.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "in_check": {
+          "description": "Whether the side to move is in check.",
+          "type": "boolean"
+        },
+        "legal_moves": {
+          "description": "Every legal move in SAN.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "material": {
+          "$ref": "#/$defs/Material",
+          "description": "Piece counts and balance."
+        },
+        "motifs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Motifs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tactical motifs of both sides (`detail: \"full\"` only)."
+        },
+        "phase": {
+          "$ref": "#/$defs/Phase",
+          "description": "The phase of the game."
+        },
+        "side_to_move": {
+          "$ref": "#/$defs/Side",
+          "description": "Who moves."
+        },
+        "status": {
+          "$ref": "#/$defs/Status",
+          "description": "How the position stands by the rules."
+        },
+        "structure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Structure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pawn structure and king safety (`detail: \"full\"` only)."
+        }
+      },
+      "required": [
+        "fen",
+        "side_to_move",
+        "fullmove",
+        "status",
+        "in_check",
+        "legal_moves",
+        "board",
+        "material",
+        "phase"
+      ],
+      "type": "object"
+    }
+  }
+]

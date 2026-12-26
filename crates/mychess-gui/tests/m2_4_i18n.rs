@@ -597,10 +597,11 @@ fn m2_4_no_translation_is_left_in_english_by_copy_paste() {
     // `pattern-preset-fianchetto-four`: "Double fianchetto" is correct French
     // as it stands — `fianchetto` is an Italian loanword in both languages and
     // `double` is spelled the same. A true cognate, not a forgotten string.
-    const NAMES: [&str; 3] = [
+    const NAMES: [&str; 4] = [
         "tablebase-source-online",
         "online-watch-placeholder",
         "pattern-preset-fianchetto-four",
+        "assistant-preset-anthropic",
     ];
     // Messages that are the same text in two languages are fine only when
     // they are names, symbols, URLs or numbers.

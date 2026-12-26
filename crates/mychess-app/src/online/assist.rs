@@ -37,6 +37,9 @@ pub enum Family {
     /// The tablebases: the panel, the training and the results of the
     /// moves (spec M8-8, D2570).
     Tablebases,
+    /// The AI assistant: opening it, sending a message and trying again
+    /// (spec M10-3, D4945). Everything it does is assistance.
+    Assistant,
 }
 
 /// The family of help `message` asks for, or `None` when it is allowed
@@ -109,6 +112,11 @@ pub fn family_of(message: &Message) -> Option<Family> {
         // The tablebase tells the result of every move of the endgame:
         // knowledge, help of its own family (spec M8-8, D2570).
         Message::Tablebase(m) => tablebase_family(m),
+        // The whole assistant is assistance; only what starts work is
+        // dropped. Closing, cancelling, a new conversation, the settings and
+        // the answers of the effects stay free (an old answer is dropped by
+        // its generation) (spec M10-3, D4945).
+        Message::Assistant(m) => assistant_family(m),
         Message::OpeningTrainer(m) => opening_trainer_family(m),
         Message::EvalBar(_)
         | Message::Graph(_)
@@ -288,6 +296,15 @@ fn tablebase_family(message: &crate::tablebase::TablebaseMessage) -> Option<Fami
     }
 }
 
+/// The family of a message of the assistant (D4945).
+fn assistant_family(message: &crate::assistant::AssistantMessage) -> Option<Family> {
+    use crate::assistant::AssistantMessage as A;
+    match message {
+        A::SetOpen(true) | A::Send(_) | A::Retry => Some(Family::Assistant),
+        _ => None,
+    }
+}
+
 /// The family of an ECO message: the browser, "identify opening" and "find
 /// novelty" show opening knowledge; classifying a database is maintenance.
 fn eco_family(message: &crate::eco_ui::EcoMessage) -> Option<Family> {
@@ -317,6 +334,7 @@ fn action_family(action: Action) -> Option<Family> {
         | Action::TacticsTrainer
         | Action::CalvarTrainer => Some(Family::Engines),
         Action::ToggleTablebasePane => Some(Family::Tablebases),
+        Action::ToggleAssistantPane => Some(Family::Assistant),
         // Statistics over the stored databases, not tied to the position
         // being played: not help (spec M6-4, D3394).
         Action::ToggleEvalBar
@@ -705,6 +723,14 @@ mod tests {
                 Family::Tablebases,
             ),
             (
+                Message::Assistant(crate::assistant::AssistantMessage::Send("hi".to_owned())),
+                Family::Assistant,
+            ),
+            (
+                Message::Assistant(crate::assistant::AssistantMessage::SetOpen(true)),
+                Family::Assistant,
+            ),
+            (
                 Message::Game(GameMessage::PlaySquares {
                     from: sq("e2"),
                     to: sq("e4"),
@@ -725,6 +751,10 @@ mod tests {
             Message::Action(Action::GoStart),
             Message::Action(Action::FlipBoard),
             Message::Tree(crate::tree::TreeMessage::Close),
+            Message::Assistant(crate::assistant::AssistantMessage::SetOpen(false)),
+            Message::Assistant(crate::assistant::AssistantMessage::Cancel),
+            Message::Assistant(crate::assistant::AssistantMessage::NewConversation),
+            Message::Assistant(crate::assistant::AssistantMessage::RemoveKey),
             Message::Quit,
         ] {
             assert_eq!(family_of(&message), None, "{message:?}");

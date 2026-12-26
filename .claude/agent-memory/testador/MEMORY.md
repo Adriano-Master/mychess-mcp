@@ -30,3 +30,7 @@
 - [Notas m5_2bc (Best Games/treino/Lock/abrir base)](mychess-m5-2bc-tree-best-train-lock-notes.md) — sem semente fixa, pick_list abre para cima, bug da selecao entre bases
 - [Notas m5_4b contrato (mascaras, app)](mychess-app-m5-4b-mask-contract-notes.md) — base de 1 jogo carrega no editor, alvo movel, MarkerRead fecha a arvore
 - [Notas m6_4_extra (tabela/graficos/rastreador, app)](mychess-app-m6-4-extra-test-notes.md) — rajadas de debounce, base fixada, R2, anos novos desmarcados
+- [Notas m10_1a (servidor MCP, fatia a)](mychess-mcp-m10-1a-test-notes.md) — oraculo de existencia no sandbox, FEN tolerante, snapshots insta sem cargo-insta
+- [Notas m10_3b (mychess-llm)](mychess-llm-m10-3b-test-notes.md) — --no-fail-fast, sem proptest, 3 bugs achados (chave com espaco, id call_n, role null)
+- [Notas m10_3c (assistente no app, contrato)](mychess-app-m10-3c-assistant-contract-notes.md) — MemoryStore de 1 slot, NAG zz valido, [%draw], teste rustls preexistente
+- [Notas m10_3e (engine tools, app+MCP)](mychess-app-m10-3e-engine-tools-test-notes.md) — ManualEngine no launcher, engine surda, cancelamento MCP

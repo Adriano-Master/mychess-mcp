@@ -83,6 +83,10 @@ pub enum Effect {
     /// Opens the Syzygy folders, probes a tablebase or waits; answers with a
     /// [`TablebaseMessage`](crate::tablebase::TablebaseMessage) (spec M8-8).
     Tablebase(crate::tablebase::TablebaseEffect),
+    /// Asks the language model, runs a tool of the assistant, or handles its
+    /// API key; answers with an
+    /// [`AssistantMessage`](crate::assistant::AssistantMessage) (spec M10-3).
+    Assistant(crate::assistant::AssistantEffect),
     /// Selects the games of a tournament and builds its table, waits for the
     /// debounce, writes the table to a file or renders it for the clipboard;
     /// answers with a [`CrosstableMessage`](crate::crosstable::CrosstableMessage)
@@ -1096,6 +1100,7 @@ async fn perform_inner(effect: Effect) -> Message {
         Effect::Tactics(effect) => crate::tactics::perform(effect).await,
         Effect::Calvar(effect) => crate::calvar::perform(effect).await,
         Effect::Tablebase(effect) => crate::tablebase::perform(effect).await,
+        Effect::Assistant(effect) => crate::assistant::perform(effect).await,
         Effect::Crosstable(effect) => crate::crosstable::perform(effect).await,
         Effect::Spelling(effect) => crate::spelling_ui::perform(effect).await,
         Effect::Finder(effect) => crate::finder_ui::perform(effect).await,

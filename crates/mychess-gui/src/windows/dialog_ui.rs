@@ -687,6 +687,8 @@ pub struct DialogUi {
     pub eboard: Option<crate::windows::eboard_dialog::EboardUi>,
     /// The tablebase panel (spec M8-8c).
     pub tablebase: crate::windows::tablebase_panel::TablebaseUi,
+    /// The AI assistant panel (spec M10-3d).
+    pub assistant: crate::windows::assistant_panel::AssistantUi,
     /// The crosstable, statistics, rating graph and piece tracker panels
     /// (spec M6-4d).
     pub panels: crate::windows::data_panels::DataPanelsUi,

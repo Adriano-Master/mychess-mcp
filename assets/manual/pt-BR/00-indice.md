@@ -21,7 +21,7 @@ Alguns cuidados ao ler:
 3. [Bancos de dados](03-bancos-de-dados.md): abrir e importar bases e PGN, a lista de partidas, o filtro, as colunas, marcadores, exportação e cópia entre bases.
 4. [Buscas](04-buscas.md): buscar partidas por posição, material, sequência de lances, táticas e padrões, e salvar buscas.
 5. [Aberturas](05-aberturas.md): a árvore de aberturas, os livros Polyglot, o ECO e as máscaras.
-6. [Engines e análise](06-engines-e-analise.md): cadastrar engines, analisar, anotar partidas, o relatório da partida e as tablebases.
+6. [Engines e análise](06-engines-e-analise.md): cadastrar engines, analisar, anotar partidas, o relatório da partida, as tablebases e o assistente de IA.
 7. [Jogar](07-jogar.md): jogar contra o computador, torneios entre engines, Lichess, FICS, tabuleiros eletrônicos e sons.
 8. [Treinar](08-treinar.md): treino de táticas, cálculo de variantes, treinador de aberturas e treino de finais.
 9. [Jogadores e torneios](09-jogadores-e-torneios.md): localizadores, informações do jogador, correção de nomes, tabela de torneio, estatísticas e rastreador de peças.

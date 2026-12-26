@@ -231,6 +231,9 @@ impl AppState {
         }
         self.tree_message(crate::tree::TreeMessage::Close, effects);
         self.eco_close_all();
+        // The assistant is assistance too (spec M10-3, D4945).
+        self.assistant_cancel();
+        self.assistant_close_engines(effects);
     }
 
     /// Puts the game of the server in the editor (a dedicated session game,

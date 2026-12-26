@@ -205,6 +205,7 @@ pub(super) fn load(text: &str) -> LoadedPreferences {
         online: Box::new(read_online(&root, &defaults.online, &mut issues)),
         fics: Box::new(read_fics(&root, &defaults.fics, &mut issues)),
         tablebase: Box::new(read_tablebase(&root, &defaults.tablebase, &mut issues)),
+        assistant: Box::new(read_assistant(&root, &mut issues)),
         eboard: Box::new(read_eboard(&root, &defaults.eboard, &mut issues)),
         sound: Box::new(read_sound(&root, &defaults.sound, &mut issues)),
         engine_view: Box::new(read_engine_view(&root, &defaults.engine_view, &mut issues)),
@@ -741,6 +742,52 @@ fn read_tablebase(
         local: sec.bool("local", defaults.local, issues),
         directories,
         online: sec.bool("online", defaults.online, issues),
+    }
+    .sanitized()
+}
+
+/// The `[assistant]` table (spec M10-3, D4940). An absent `base_url` or
+/// `model` is the one of the preset that was read; numbers are limited.
+fn read_assistant(root: &Table, issues: &mut Vec<PrefsIssue>) -> crate::assistant::AssistantPrefs {
+    use crate::assistant::{AssistantPrefs, AssistantPreset, EffortPref};
+    let sec = Section::new(root, "assistant", issues);
+    let preset = sec.choice(
+        "preset",
+        AssistantPreset::Ollama,
+        AssistantPreset::from_name,
+        issues,
+    );
+    let d = AssistantPrefs::for_preset(preset);
+    let number = |key: &str, min: i64, max: i64, default: u32, issues: &mut Vec<PrefsIssue>| {
+        sec.int(key, min, max, issues).map_or(default, to_u32)
+    };
+    let mut base_url = sec.text("base_url", &d.base_url, issues);
+    // D5062: the Ollama preset uses the native API; the `/v1` of older
+    // versions is dropped.
+    if preset == AssistantPreset::Ollama {
+        let stripped = base_url
+            .trim()
+            .trim_end_matches('/')
+            .strip_suffix("/v1")
+            .map(str::to_owned);
+        if let Some(stripped) = stripped {
+            base_url = stripped;
+            issues.push(PrefsIssue::Migrated {
+                key: "assistant.base_url".to_owned(),
+            });
+        }
+    }
+    AssistantPrefs {
+        preset,
+        base_url,
+        model: sec.text("model", &d.model, issues),
+        max_tokens: number("max_tokens", 256, 64_000, d.max_tokens, issues),
+        effort: sec.choice("effort", d.effort, EffortPref::from_name, issues),
+        server_fallback: sec.bool("server_fallback", d.server_fallback, issues),
+        allow_game_edits: sec.bool("allow_game_edits", d.allow_game_edits, issues),
+        max_tool_rounds: number("max_tool_rounds", 1, 25, d.max_tool_rounds, issues),
+        context_tokens: number("context_tokens", 2048, 262_144, d.context_tokens, issues),
+        engine: sec.text("engine", &d.engine, issues),
     }
     .sanitized()
 }

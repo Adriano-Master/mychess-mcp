@@ -34,6 +34,7 @@
 mod advanced_search;
 mod analysis;
 mod annotate;
+pub mod assistant;
 mod bases;
 pub mod board_image;
 mod book;
@@ -65,6 +66,7 @@ mod header_search;
 mod host;
 mod import;
 mod language;
+pub mod llm_tools;
 pub mod maintenance;
 pub mod manual;
 mod material;

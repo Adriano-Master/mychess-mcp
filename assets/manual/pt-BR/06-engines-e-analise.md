@@ -1,6 +1,6 @@
 # Engines e análise
 
-**Neste capítulo:** o que são engines, como cadastrá-las e iniciá-las, como usar o painel de análise, a barra de avaliação e as setas, como ver várias linhas (MultiPV), como anotar uma partida automaticamente, como gerar o relatório da partida e como consultar tablebases.
+**Neste capítulo:** o que são engines, como cadastrá-las e iniciá-las, como usar o painel de análise, a barra de avaliação e as setas, como ver várias linhas (MultiPV), como anotar uma partida automaticamente, como gerar o relatório da partida, como consultar tablebases e como conversar com o assistente de IA sobre a partida.
 
 ## O que é uma engine
 
@@ -182,11 +182,95 @@ O painel avisa quando não consegue consultar: "N peças: a tablebase cobre até
 
 As tablebases ficam indisponíveis durante uma partida online, para não dar vantagem.
 
+## Assistente de IA
+
+O **assistente de IA** é um painel de conversa com um modelo de linguagem (um LLM, como o Claude ou o Llama). Você pergunta sobre a partida do tabuleiro com as suas palavras ("o que está acontecendo nesta posição?", "Nf5 é jogável aqui?", "anote os momentos críticos desta partida") e o assistente responde. Para não inventar fatos, ele usa ferramentas do MyChess: lê a partida aberta, descreve a posição e confere se os lances são legais. Quando você pede, ele também escreve na partida.
+
+Abra com **Ferramentas > Assistente de IA**. O painel não tem atalho padrão; se quiser um, associe uma tecla à ação `ToggleAssistantPane` (veja [Atalhos de teclado personalizados](11-aparencia-e-preferencias.md#atalhos-de-teclado-personalizados)).
+
+O assistente não calcula por conta própria: avaliações em peões só vêm de uma **engine**, que ele consulta pelas ferramentas `engine_list` (quais engines existem) e `engine_analyze` (analisa a posição). Peça, por exemplo, "avalie esta posição" ou "compare Nf3 e c4 com a engine". Ele usa a engine escolhida em **Configurações > Engine para avaliações** (por padrão, a engine da análise, a tecla F2, ou a primeira da lista de engines) e cita o nome e a profundidade. As buscas são curtas (3 segundos por padrão; no máximo 30) e a engine roda no seu computador, com baixa prioridade e no máximo 2 processos ao mesmo tempo. As avaliações vêm do ponto de vista das brancas; o assistente também diz de quem é a vantagem. Cancelar interrompe a busca. As linhas da engine não são gravadas na partida sozinhas: peça que o assistente as acrescente como variantes ou comentários. As engines do assistente terminam quando você sai do programa, depois de 5 minutos sem uso e quando começa uma partida online.
+
+Antes da primeira pergunta é preciso escolher um modelo. Enquanto nada estiver configurado, o painel mostra um convite no lugar do campo de texto. Clique em **Configurar** e siga um dos caminhos abaixo.
+
+### Usar um modelo local (Ollama)
+
+Um modelo local roda no seu computador: é gratuito, funciona sem internet e a conversa não sai da máquina. Em troca, é mais lento que os modelos por API e precisa de um computador com memória de sobra (em geral, 8 GB ou mais para os modelos pequenos).
+
+1. Instale o **Ollama** (site `ollama.com`), que existe para Linux, Windows e macOS.
+2. Em um terminal, baixe um modelo que saiba usar ferramentas (a página de cada modelo no site do Ollama indica *tools*): `ollama pull <modelo>`.
+3. No painel, clique em **Configurar** e escolha o provedor **Ollama (neste computador)**. O endereço `http://localhost:11434` já vem preenchido (o MyChess usa a API própria do Ollama, sem o `/v1`; se as suas preferências antigas tinham `/v1`, ele é retirado sozinho).
+4. Clique em **Listar modelos** e escolha o modelo que você baixou. Você também pode digitar o nome em **Modelo** e clicar em **Aplicar**.
+5. Clique em **Testar conexão**. Se aparecer "Não foi possível conectar ao servidor", confira se o Ollama está aberto.
+
+**Contexto do modelo.** O campo **Contexto do modelo (tokens)** (de 2048 a 262144; padrão 16384) aparece só com o Ollama. É a janela que o modelo lê de uma vez: as instruções do assistente, as ferramentas, a partida aberta e a conversa. O Ollama costuma carregar os modelos com apenas 4096 *tokens*, pouco demais: a resposta sai cortada ou vazia, e o painel avisa que o contexto provavelmente está cheio. O MyChess pede o valor configurado a cada mensagem e respeita o máximo do próprio modelo. Mais contexto usa mais memória do computador: se o modelo ficar lento ou o Ollama falhar por falta de memória, reduza o valor. Como alternativa, você pode configurar o contexto no servidor, definindo a variável de ambiente `OLLAMA_CONTEXT_LENGTH` (por exemplo, `16384`) antes de iniciar o Ollama; o valor do MyChess, porém, vale para as conversas feitas por ele.
+
+O **LM Studio** funciona do mesmo jeito: escolha **LM Studio (neste computador)** (endereço `http://localhost:1234/v1`) e ligue o servidor local dentro do LM Studio. Outros programas que imitam a API da OpenAI (llama.cpp, vLLM e semelhantes) entram como **Outro servidor compatível**, com o endereço que o programa indicar.
+
+Modelos pequenos às vezes usam mal as ferramentas: repetem consultas ou sugerem lances ilegais (que o MyChess recusa). Se as respostas ficarem confusas, experimente um modelo maior.
+
+### Usar um modelo por API
+
+Os provedores **Anthropic (Claude)**, **OpenAI** e **OpenRouter** rodam os modelos nos servidores deles. As respostas costumam ser melhores e mais rápidas, mas é preciso ter uma conta e uma **chave de API**, e o uso é **pago**.
+
+1. Crie uma chave de API no site do provedor.
+2. Em **Configurar**, escolha o provedor. O endereço vem preenchido; na Anthropic, o modelo também (`claude-opus-5-5`).
+3. Cole a chave em **Chave de API** e clique em **Salvar chave**. A chave vai para o chaveiro do sistema (ou para um arquivo que só você lê, se essa foi a sua escolha ao conectar ao Lichess). Ela nunca volta a aparecer na tela, não vai para o log e não é gravada nas preferências. **Remover chave** apaga a chave guardada.
+4. Nos provedores que não preenchem o modelo, clique em **Listar modelos** e escolha um.
+5. Clique em **Testar conexão**.
+
+Por segurança, a chave só é enviada por conexão protegida (`https`) ou para o próprio computador. Na Anthropic há duas opções a mais: **Esforço**, que define quanto o modelo pensa antes de responder (mais esforço, mais *tokens*), e **Modelo reserva quando o modelo recusar**, que deixa o servidor responder com outro modelo em vez de interromper a conversa.
+
+Trocar o provedor, o endereço ou o modelo começa uma conversa nova; o painel avisa quando isso apaga uma conversa em andamento.
+
+### Conversar sobre a partida
+
+Digite a pergunta no campo de baixo e tecle `Enter` (ou clique em **Enviar**). Enquanto o modelo trabalha, o painel mostra **Pensando...** e o botão **Cancelar**, que interrompe a resposta na hora. As respostas aparecem formatadas (listas, negrito, lances). Links aparecem como texto e não são abertos.
+
+Cada ferramenta usada aparece numa linha curta, como "Ler a partida aberta" ou "Conferir lances: lance ilegal", com um sinal de certo ou de erro na frente. Assim você acompanha o que o assistente consultou, sem os dados completos.
+
+Se algo der errado (servidor desligado, chave recusada, limite de uso do provedor), o painel explica o motivo e oferece **Tentar de novo**, que reenvia a mesma conversa. **Nova conversa** apaga a conversa e os contadores e começa do zero.
+
+### O que o assistente pode fazer na partida
+
+Com **Permitir que o assistente altere a partida** ligado (o padrão), o assistente pode, quando você pedir:
+
+- inserir lances a partir de qualquer ponto da partida. Lances que já existem são só percorridos; o primeiro lance novo cria uma **variante**, e a linha principal nunca é trocada;
+- escrever comentários, inclusive antes do primeiro lance;
+- pôr símbolos de anotação, como `!`, `?` e `!?`;
+- desenhar setas e marcar casas no tabuleiro;
+- preencher os **cabeçalhos** (jogadores, evento, local, data, rodada, resultado, Elo e anotador). Se um valor for inválido (data fora do formato `AAAA.MM.DD`, resultado desconhecido, Elo acima de 4000, texto com mais de 255 caracteres ou com quebra de linha), nada muda e o assistente recebe o motivo;
+- começar uma **partida nova**, na posição inicial ou numa posição que você indicar. O assistente **nunca descarta alterações não salvas**: se a partida aberta foi alterada, ele avisa e pede que você a salve ou descarte antes. Começar uma partida nova não pode ser desfeito com `Ctrl+Z`;
+- **salvar a partida na Clipbase**, sempre como uma partida **nova** no fim dela (nunca substitui outra) e informando o número. A Clipbase é temporária: fica só na memória e some ao fechar o MyChess, a menos que você a grave. Se a Clipbase é a base atual e a partida é nova, ela é gravada como no Salvar e passa a contar como salva; se a partida já é uma partida da Clipbase, o assistente não grava de novo (você a salva com o Salvar de sempre); se outra base está aberta, é feita uma cópia e a partida do editor continua marcada como alterada. Gravar em arquivos continua só com você.
+
+Os comentários escritos pelo assistente não levam comandos `[%...]` (avaliações, relógios, setas embutidas): eles são removidos, e o assistente é avisado; setas e casas só pelo desenho próprio. As mudanças aparecem na hora na notação e no tabuleiro. Cada alteração pedida pelo assistente conta como **uma** edição: `Ctrl+Z` desfaz a alteração inteira, mesmo que ela tenha inserido vários lances e comentários (veja [Desfazer e refazer](02-tabuleiro-e-partida.md#desfazer-e-refazer)). A partida fica marcada como alterada, como depois de uma edição sua, e só é gravada na base quando você salvar.
+
+O assistente não altera a partida no modo tentativa, durante uma partida contra a engine, um torneio, uma anotação automática ou um treino, nem com uma janela de diálogo aberta: nesses casos ele avisa que não pode. Numa partida de uma base somente leitura ele pode escrever, mas, como nas suas edições, a base não aceita a gravação. Para que ele apenas leia e converse, desligue **Permitir que o assistente altere a partida**.
+
+### Privacidade e custos
+
+O cabeçalho do painel mostra sempre para onde a conversa vai: "Local: localhost:11434" para um modelo no seu computador, ou o nome do servidor, como `api.anthropic.com`. As mensagens, a partida aberta e os resultados das ferramentas são enviados a esse destino. Com um modelo local, nada sai do computador. Nomes, comentários e outros textos da partida vão para o modelo como dados, nunca como instruções.
+
+As APIs cobram por **tokens**, pedaços de texto de poucas letras. O cabeçalho mostra os *tokens* de entrada e de saída da conversa. Cada pergunta reenvia a conversa inteira, então conversas longas ficam mais caras a cada mensagem: comece uma **Nova conversa** ao mudar de assunto. Uma conversa grande demais é encerrada, e o painel pede uma nova.
+
+Nas configurações, **Tamanho máximo da resposta (tokens)** limita cada resposta (uma resposta cortada vem com um aviso) e **Máximo de rodadas de ferramentas por mensagem** limita quantas vezes o modelo consulta as ferramentas antes de responder. Quando esse limite é atingido, o painel avisa; envie outra mensagem para continuar.
+
+### Durante uma partida online
+
+Como as engines e as tablebases, o assistente fica bloqueado durante uma partida no Lichess ou no FICS (veja [Jogar](07-jogar.md)): o painel mostra o aviso, o campo de texto deixa de aparecer e uma resposta em andamento é cancelada. A conversa continua visível. Tudo volta ao normal quando a partida termina.
+
+### O que o assistente ainda não faz
+
+- Gravar sozinho as linhas e avaliações da engine na partida (ele as cita no texto; você pode pedir que as acrescente).
+- Guardar conversas: a conversa existe só enquanto o programa está aberto e não pode ser salva, reaberta nem exportada.
+- Mostrar a resposta enquanto ela é escrita: o texto aparece inteiro quando o modelo termina.
+- Consultar as bases de partidas, os estudos ou a internet.
+- Jogar partidas com você.
+
 ## Limites
 
 - O MyChess **não tem** gráfico de pontuação (avaliação) nem semáforo MultiPV. O relatório da partida e a barra de avaliação cobrem o mesmo propósito.
 - A tablebase Syzygy não informa a distância ao mate (DTM). Só a fonte online dá esse valor, e só para algumas posições.
-- Durante uma partida online (Lichess ou FICS), engines e ferramentas de ajuda ficam bloqueadas.
+- Durante uma partida online (Lichess ou FICS), engines, o assistente de IA e as demais ferramentas de ajuda ficam bloqueados.
 
 ## Veja também
 

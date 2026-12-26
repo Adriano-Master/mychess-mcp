@@ -1,0 +1,41 @@
+//! The tools an LLM can use, shared by every host (spec `m10-3-assistente`
+//! section 3, D4905; ADR 0020 and 0020).
+//!
+//! This module is **pure**: plain Rust functions over `serde` types that call
+//! the domain crates. It has no `AppState`, `Message`, `Effect`, `update` or
+//! `perform`, and no interface type. Two hosts use it: the MCP server
+//! (`mychess-mcp`, which adds the protocol and the online-game lock marker)
+//! and the in-app assistant.
+//!
+//! - [`error`]: [`ToolError`] and the stable [`ErrorCode`]s;
+//! - the catalog ([`CATALOG`], [`Group`], [`Exposure`]);
+//! - [`position`]: `position_describe` and `moves_validate`;
+//! - [`movetext`]: the PGN movetext reader behind `moves_validate`;
+//! - the online-lock family table ([`FAMILIES`], [`family_for`]);
+//! - [`engine`]: `engine_list` and `engine_analyze`, which need a
+//!   [`ToolContext`] (engines, ceilings, [`EnginePool`]);
+//! - the generic interface: [`specs`], [`call`] (pure tools) and
+//!   [`call_async`] (all tools).
+
+mod catalog;
+mod context;
+mod dispatch;
+pub mod engine;
+pub mod error;
+mod families;
+pub mod movetext;
+mod pool;
+pub mod position;
+
+pub(crate) use catalog::clip_chars;
+pub use catalog::{
+    CATALOG, Exposure, Group, MAX_DESCRIPTION_CHARS, MAX_SUMMARY_BYTES, ToolInfo, UnknownGroup,
+    clip_summary,
+};
+pub use context::{
+    AllowedEngine, EngineLimits, MAX_SEARCH_SECS_LIMIT, ToolContext, executable_exists,
+};
+pub use dispatch::{ToolOutput, ToolSpec, call, call_async, specs};
+pub use error::{CallError, ErrorCode, ToolError, ToolErrorBody};
+pub use families::{FAMILIES, Rule, family_for};
+pub use pool::{EnginePool, IDLE_AFTER, MAX_ALIVE};

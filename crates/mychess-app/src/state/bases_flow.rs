@@ -25,6 +25,17 @@ use crate::session::{GameMessage, Nav};
 use crate::shared::SharedGame;
 use mychess_db::GameSource;
 
+/// Why a game was not copied to the Clipbase.
+#[derive(Debug)]
+pub(crate) enum ClipbaseCopyError {
+    /// A list job holds the Clipbase (D570).
+    Busy,
+    /// The open game already belongs to the Clipbase.
+    AlreadyInClipbase,
+    /// The Clipbase refused or is missing.
+    Failed(BaseError),
+}
+
 impl AppState {
     /// The control of the database being opened, if one is: the front-end
     /// reads its progress and may cancel it (see [`OpenControl`]).
@@ -585,15 +596,21 @@ impl AppState {
     // ---- Clipbase ----
 
     /// Whether a list job works on the Clipbase (a search of its list, or a
+    /// copy into it). Pure: no notice.
+    pub(crate) fn clipbase_job_active(&self) -> bool {
+        self.flow.list_job.as_ref().is_some_and(|j| {
+            j.slot.is_clipbase()
+                || j.kind == ListJobKind::Copy
+                || j.target.as_ref().is_some_and(|(to, _)| to.is_clipbase())
+        })
+    }
+
+    /// Whether a list job works on the Clipbase (a search of its list, or a
     /// copy into it): the commands that take its write lock inside `update`
     /// wait for the job instead of making `update` and `view` wait for the
     /// lock (D570). Tells the user.
     pub(crate) fn clipbase_busy(&mut self) -> bool {
-        let busy = self.flow.list_job.as_ref().is_some_and(|j| {
-            j.slot.is_clipbase()
-                || j.kind == ListJobKind::Copy
-                || j.target.as_ref().is_some_and(|(to, _)| to.is_clipbase())
-        });
+        let busy = self.clipbase_job_active();
         if busy {
             self.notice = Some(AppNotice::Bases(BasesNotice::ListBusy));
         }
@@ -603,23 +620,59 @@ impl AppState {
     /// Copies the game being edited to the end of the Clipbase (`sc_clipbase
     /// copy`). Encoding one game is the only work done in `update`.
     fn clipbase_copy(&mut self) {
-        if self.clipbase_busy() {
-            return;
+        let notice = match self.copy_game_to_clipbase() {
+            Ok(_) => return,
+            Err(ClipbaseCopyError::Busy) => BasesNotice::ListBusy,
+            Err(ClipbaseCopyError::AlreadyInClipbase) => BasesNotice::AlreadyInClipbase,
+            Err(ClipbaseCopyError::Failed(error)) => BasesNotice::Failed(error),
+        };
+        self.notice = Some(AppNotice::Bases(notice));
+    }
+
+    /// The copy of [`Self::clipbase_copy`] with a typed result, shared with
+    /// the assistant tool `game_save_clipbase` (D5040): the number of the
+    /// new game in the Clipbase, or why nothing was copied. Sets no notice.
+    pub(crate) fn copy_game_to_clipbase(&mut self) -> Result<u32, ClipbaseCopyError> {
+        if self.clipbase_job_active() {
+            return Err(ClipbaseCopyError::Busy);
         }
         if self.bases.current().is_clipbase() {
-            self.notice = Some(AppNotice::Bases(BasesNotice::AlreadyInClipbase));
-            return;
+            return Err(ClipbaseCopyError::AlreadyInClipbase);
         }
+        self.push_open_game_to_clipbase(false)
+    }
+
+    /// Saves the open game as a new game of the Clipbase while the Clipbase
+    /// is the current base (D5041): the Save of the app for a game that is
+    /// not in the Clipbase yet. The session points at the new game and counts
+    /// as saved. A game that already is a Clipbase game is never replaced.
+    /// Memory only: no effect.
+    pub(crate) fn save_open_game_in_clipbase(&mut self) -> Result<u32, ClipbaseCopyError> {
+        if self.clipbase_job_active() {
+            return Err(ClipbaseCopyError::Busy);
+        }
+        let number = self.push_open_game_to_clipbase(true)?;
+        self.session.mark_saved();
+        Ok(number)
+    }
+
+    /// Appends the open game to the Clipbase. `current` is whether the
+    /// Clipbase is the current base (the game is then its active game and no
+    /// copy is parked).
+    fn push_open_game_to_clipbase(&mut self, current: bool) -> Result<u32, ClipbaseCopyError> {
         // Trial moves are not part of the game: leave the trial first, as a
         // save does.
         if self.session.in_trial() {
             drop(self.session.update(GameMessage::ExitTrial));
         }
         let game = self.session.game().clone();
-        let Some(slot) = self.bases.slot_mut(SlotId::CLIPBASE) else {
-            self.notice = Some(AppNotice::Bases(BasesNotice::Failed(BaseError::Internal)));
-            return;
-        };
+        let slot = self
+            .bases
+            .slot_mut(SlotId::CLIPBASE)
+            .ok_or(ClipbaseCopyError::Failed(BaseError::Internal))?;
+        if current && slot.current_game.is_some() {
+            return Err(ClipbaseCopyError::AlreadyInClipbase);
+        }
         let pushed = slot
             .source
             .lock()
@@ -632,22 +685,21 @@ impl AppState {
                 // The sorted view knows nothing of the new game.
                 slot.clear_sort();
                 slot.current_game = Some(number);
-                // Edits made to a Clipbase game earlier are dropped: the
-                // copy is the active game now (Scid: "clipbase changes get
-                // discarded").
-                slot.parked = Some(Parked {
-                    cursor: game.root(),
-                    game,
-                    origin: GameOrigin::New,
-                    dirty: false,
-                });
+                if !current {
+                    // Edits made to a Clipbase game earlier are dropped: the
+                    // copy is the active game now (Scid: "clipbase changes
+                    // get discarded").
+                    slot.parked = Some(Parked {
+                        cursor: game.root(),
+                        game,
+                        origin: GameOrigin::New,
+                        dirty: false,
+                    });
+                }
+                Ok(number)
             }
-            Some(Err(error)) => {
-                self.notice = Some(AppNotice::Bases(BasesNotice::Failed(error)));
-            }
-            None => {
-                self.notice = Some(AppNotice::Bases(BasesNotice::Failed(BaseError::Internal)));
-            }
+            Some(Err(error)) => Err(ClipbaseCopyError::Failed(error)),
+            None => Err(ClipbaseCopyError::Failed(BaseError::Internal)),
         }
     }
 

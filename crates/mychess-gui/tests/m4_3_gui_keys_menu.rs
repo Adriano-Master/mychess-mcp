@@ -158,6 +158,8 @@ fn the_tools_menu_lists_engines_start_1_to_3_and_the_analysis_toggle() {
             "menu-tools-analysis-window",
             "menu-tools-graph",
             "menu-tools-tablebase",
+            // Spec M10-3d: the AI assistant, last of the analysis windows.
+            "menu-tools-assistant",
             // Spec M5-2, M5-6, M5-7b: the openings.
             "group:menu-group-openings",
             "menu-tools-tree",

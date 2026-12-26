@@ -26,6 +26,8 @@ ainda não foi feito**:
 - tabuleiros eletrônicos (Novag Citrine e DGT): sem hardware para testar;
 - saída de som em placa de som real;
 - tablebases Syzygy reais (só as de 3 peças foram conferidas à mão);
+- o assistente de IA com modelos reais (Ollama, Anthropic, OpenAI): só
+  testado contra um servidor falso;
 - aparência e usabilidade dos painéis e das janelas;
 - bancos muito grandes e arquivos reais do Scid (`spelling.ssp`, máscaras
   `.stm`).
@@ -186,6 +188,10 @@ Resumo por área; o detalhe e o grau de conclusão estão em
 - **Estudo e treino:** táticas, treinador de aberturas, cálculo de variações,
   jogo tático e jogo sério contra engine, torneios entre engines.
 - **Online e hardware:** Lichess (Board API), FICS, Novag Citrine e DGT.
+- **Assistente de IA:** painel de conversa com um modelo local (Ollama,
+  LM Studio) ou por API (Anthropic, OpenAI, OpenRouter), que descreve
+  posições, valida lances e insere variantes e comentários na partida
+  aberta (desfazíveis). A chave fica no chaveiro do sistema.
 - **Estatísticas:** tabela de torneio, estatísticas do filtro, gráficos de
   rating, rastreador de peças, localizador de jogadores, *spelling*.
 - **Aparência:** temas claro e escuro, cor de realce, peças SVG, menus em
@@ -241,9 +247,11 @@ crates/
   mychess-tablebase/  tablebases Syzygy (local e online)
   mychess-online/     cliente de rede (Lichess e FICS)
   mychess-eboard/     tabuleiros eletrônicos (Novag, DGT)
+  mychess-llm/        cliente de LLM (Anthropic e servidores compatíveis com OpenAI)
   mychess-app/        camada de aplicação, sem GUI (estado, casos de uso, efeitos)
   mychess-gui/        aplicativo desktop (iced): binário `mychess`
   mychess-cli/        ferramenta de linha de comando para bancos
+  mychess-mcp/        servidor MCP para assistentes de IA externos: binário `mychess-mcp` (em construção)
 xtask/                automação do workspace (cargo xtask ...)
 docs/                 arquitetura, decisões (ADRs), formatos, mapa do Scid
 reference/            código do Scid vs PC para consulta (não versionado)

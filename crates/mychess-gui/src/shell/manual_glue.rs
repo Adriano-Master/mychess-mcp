@@ -58,7 +58,9 @@ impl Shell {
             return HelpContext::Players;
         }
         let shown = |kind| self.ui.is_visible(kind);
-        if shown(PaneKind::Tree) || shown(PaneKind::Book) {
+        if shown(PaneKind::Assistant) {
+            HelpContext::Assistant
+        } else if shown(PaneKind::Tree) || shown(PaneKind::Book) {
             HelpContext::Openings
         } else if shown(PaneKind::Analysis)
             || shown(PaneKind::Report)

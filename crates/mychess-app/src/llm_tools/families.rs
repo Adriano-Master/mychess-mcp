@@ -1,0 +1,100 @@
+//! The online-game lock families of the tools (D4731).
+//!
+//! While MyChess plays an online game every tool of an assistive family must
+//! answer `online_lock`. This table says which family each tool belongs to;
+//! whoever hosts the tools (the MCP server, the assistant) reads the lock
+//! marker and applies it. The table itself does no I/O.
+
+use serde_json::{Map, Value};
+
+use super::engine::{ANALYZE_NAME, LIST_NAME};
+use super::position::{DESCRIBE_NAME, VALIDATE_NAME};
+use crate::online::Family;
+
+/// How a tool relates to the online lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Rule {
+    /// Never locked.
+    Free,
+    /// Always in this family.
+    Always(Family),
+    /// In this family only when the argument `detail` is `"full"`.
+    WhenFullDetail(Family),
+}
+
+/// The family of every tool that exists (spec table 6.2). A tool of the
+/// catalog without an entry here fails the sweep test.
+pub const FAMILIES: &[(&str, Rule)] = &[
+    (DESCRIBE_NAME, Rule::WhenFullDetail(Family::Evaluation)),
+    (VALIDATE_NAME, Rule::Free),
+    (LIST_NAME, Rule::Free),
+    (ANALYZE_NAME, Rule::Always(Family::Engines)),
+];
+
+/// The family `tool` belongs to for a call with these `arguments`, if any.
+#[must_use]
+pub fn family_for(tool: &str, arguments: Option<&Map<String, Value>>) -> Option<Family> {
+    let (_, rule) = FAMILIES.iter().find(|(name, _)| *name == tool)?;
+    match *rule {
+        Rule::Free => None,
+        Rule::Always(family) => Some(family),
+        Rule::WhenFullDetail(family) => arguments
+            .and_then(|args| args.get("detail"))
+            .and_then(Value::as_str)
+            .is_some_and(|detail| detail == "full")
+            .then_some(family),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm_tools::CATALOG;
+
+    fn args(json: &str) -> Map<String, Value> {
+        serde_json::from_str(json).expect("json object")
+    }
+
+    #[test]
+    fn every_tool_of_the_catalog_has_a_family_entry_and_vice_versa() {
+        for tool in CATALOG {
+            assert!(
+                FAMILIES.iter().any(|(name, _)| *name == tool.name),
+                "{} has no entry in FAMILIES",
+                tool.name
+            );
+        }
+        for (name, _) in FAMILIES {
+            assert!(
+                CATALOG.iter().any(|t| t.name == *name),
+                "{name} is not a tool"
+            );
+        }
+    }
+
+    #[test]
+    fn full_detail_is_evaluation_and_basic_is_free() {
+        assert_eq!(
+            family_for(DESCRIBE_NAME, Some(&args(r#"{"detail":"full"}"#))),
+            Some(Family::Evaluation)
+        );
+        assert_eq!(
+            family_for(DESCRIBE_NAME, Some(&args(r#"{"detail":"basic"}"#))),
+            None
+        );
+        assert_eq!(family_for(DESCRIBE_NAME, Some(&args("{}"))), None);
+        assert_eq!(family_for(DESCRIBE_NAME, None), None);
+        assert_eq!(
+            family_for(VALIDATE_NAME, Some(&args(r#"{"detail":"full"}"#))),
+            None
+        );
+        assert_eq!(family_for("unknown_tool", None), None);
+    }
+
+    #[test]
+    fn analysis_is_the_engines_family_and_the_list_is_free() {
+        assert_eq!(family_for(ANALYZE_NAME, None), Some(Family::Engines));
+        assert_eq!(family_for(LIST_NAME, None), None);
+    }
+}

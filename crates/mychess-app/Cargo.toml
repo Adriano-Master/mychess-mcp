@@ -24,6 +24,11 @@ mychess-eboard.workspace = true
 serde.workspace = true
 # The system locale for the `System` language preference (M9-10).
 sys-locale.workspace = true
+# LLM client of the assistant (M10-3, ADR 0021). The GUI never sees it.
+mychess-llm.workspace = true
+# JSON values and schemas of the LLM tools (`llm_tools`, M10-3a, ADR 0021).
+serde_json.workspace = true
+schemars.workspace = true
 toml.workspace = true
 directories.workspace = true
 # Atomic writes of PGN files and preferences (temporary file in the target
@@ -51,6 +56,8 @@ mychess-core = { workspace = true, features = ["test-support"] }
 mychess-engine = { workspace = true, features = ["testing"] }
 # The local fake Lichess server for the online flow tests (no real network).
 mychess-online = { workspace = true, features = ["testing"] }
+# The local fake LLM server for the assistant tests (no real network).
+mychess-llm = { workspace = true, features = ["testing"] }
 # The stub sources of the tablebase flow tests.
 mychess-tablebase = { workspace = true, features = ["testing"] }
 # The fake serial port and the fake input engine of the board flow tests.

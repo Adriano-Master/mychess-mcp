@@ -106,6 +106,8 @@ pub enum Message {
     /// An event of the tablebase panel and of the endgame training (spec
     /// M8-8).
     Tablebase(crate::tablebase::TablebaseMessage),
+    /// An event of the AI assistant (spec M10-3).
+    Assistant(crate::assistant::AssistantMessage),
     /// An event of the electronic board (spec M8-10).
     Eboard(crate::eboard::EboardMessage),
     /// An event of the sounds and of their window (spec M8-11).
@@ -419,6 +421,12 @@ impl From<crate::sound::SoundMessage> for Message {
 impl From<crate::eboard::EboardMessage> for Message {
     fn from(message: crate::eboard::EboardMessage) -> Message {
         Message::Eboard(message)
+    }
+}
+
+impl From<crate::assistant::AssistantMessage> for Message {
+    fn from(message: crate::assistant::AssistantMessage) -> Message {
+        Message::Assistant(message)
     }
 }
 

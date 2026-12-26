@@ -10,6 +10,7 @@ mod advanced_search_glue;
 mod analysis_glue;
 mod appearance_glue;
 mod arena_glue;
+mod assistant_glue;
 mod book_glue;
 mod browser_glue;
 mod calvar_glue;
@@ -137,6 +138,8 @@ pub enum Message {
     EboardUi(crate::windows::eboard_dialog::EboardUiMessage),
     /// The window of the tablebase panel (spec M8-8c).
     TablebaseUi(crate::windows::tablebase_panel::TablebaseUiMessage),
+    /// The window of the AI assistant panel (spec M10-3d).
+    AssistantUi(crate::windows::assistant_panel::AssistantUiMessage),
     /// The fields and dialogs of the crosstable, statistics, rating graph
     /// and piece tracker panels (spec M6-4d).
     Panels(crate::windows::data_panels::DataPanelsMessage),
@@ -621,6 +624,7 @@ impl Shell {
                         self.probe_analysis_focus(),
                         Self::probe_panel_focus(),
                         Self::probe_epd_focus(),
+                        Self::probe_assistant_focus(),
                     ])
                 } else {
                     task
@@ -641,6 +645,7 @@ impl Shell {
             Message::PlayerTools(message) => self.update_player_tools(message),
             Message::PatternUi(message) => self.update_pattern_search(message),
             Message::TablebaseUi(message) => self.update_tablebase(message),
+            Message::AssistantUi(message) => self.update_assistant(message),
             Message::Panels(message) => self.update_panels(message),
             Message::SoundUi(message) => self.update_sound(message),
             Message::EboardUi(message) => self.update_eboard(message),
@@ -713,6 +718,7 @@ impl Shell {
         let task = Task::batch([task, self.sync_arena()]);
         let task = Task::batch([task, self.sync_photos()]);
         let task = Task::batch([task, self.sync_tablebase()]);
+        let task = Task::batch([task, self.sync_assistant()]);
         let task = Task::batch([task, self.sync_data_panels()]);
         let task = Task::batch([task, self.sync_epd()]);
         let task = Task::batch([task, self.sync_oprep()]);
@@ -1117,7 +1123,10 @@ impl Shell {
         // capture Up, Down, Page Up, Page Down or an Enter without
         // `on_submit`, which would move the game, scroll the list or type
         // over the board.
-        let text_focused = text_focused || self.panel_field_focused() || self.epd_field_focused();
+        let text_focused = text_focused
+            || self.panel_field_focused()
+            || self.epd_field_focused()
+            || self.assistant_field_focused();
         if let Some(task) = self.training_enter(&input, text_focused) {
             return task;
         }
@@ -1132,6 +1141,11 @@ impl Shell {
         let text_focused = text_focused
             || (self.ui.games.search_focused && self.ui.is_visible(PaneKind::GameList));
         if let Some(action) = self.app.shortcuts.lookup_in(&input, text_focused) {
+            // The input of the assistant keeps the text shortcuts: undoing
+            // the game from there would be a surprise (spec 6.4).
+            if self.assistant_field_focused() && matches!(action, Action::Undo | Action::Redo) {
+                return Task::none();
+            }
             // Behind the About box only the keys of the window itself act
             // (D920): the others would change the game it covers.
             if self.ui.show_about
@@ -1223,6 +1237,9 @@ impl Shell {
             }
             Action::ToggleBookPane => {
                 return self.change_panes(|ui| ui.toggle_pane(PaneKind::Book));
+            }
+            Action::ToggleAssistantPane => {
+                return self.change_panes(|ui| ui.toggle_pane(PaneKind::Assistant));
             }
             Action::ToggleTablebasePane => {
                 return self.change_panes(|ui| ui.toggle_pane(PaneKind::Tablebase));

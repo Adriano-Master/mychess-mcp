@@ -1,0 +1,66 @@
+---
+source: crates/mychess-mcp/tests/contract_protocol.rs
+expression: "serde_json::to_string_pretty(&example(&failed)).expect(\"json\")"
+---
+{
+  "is_error": false,
+  "structured": {
+    "error": {
+      "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "index": 2,
+      "input": "Ke3",
+      "legal_moves": [
+        "a3",
+        "b3",
+        "c3",
+        "d3",
+        "f3",
+        "g3",
+        "h3",
+        "a4",
+        "b4",
+        "c4",
+        "d4",
+        "f4",
+        "g4",
+        "h4",
+        "Na3",
+        "Nc3",
+        "Ne2",
+        "Nf3",
+        "Nh3",
+        "Be2",
+        "Bd3",
+        "Bc4",
+        "Bb5",
+        "Ba6",
+        "Qe2",
+        "Qf3",
+        "Qg4",
+        "Qh5",
+        "Ke2"
+      ],
+      "reason": "illegal"
+    },
+    "final_fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+    "moves": [
+      {
+        "fen_after": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "input": "e4",
+        "ply": 1,
+        "san": "e4",
+        "uci": "e2e4"
+      },
+      {
+        "fen_after": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "input": "e5",
+        "ply": 2,
+        "san": "e5",
+        "uci": "e7e5"
+      }
+    ],
+    "status": "ongoing",
+    "valid": false
+  },
+  "text": "INVALID at index 2 (\"Ke3\"): illegal. Accepted before it: e4 e5.\nPosition: rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2\nLegal moves: a3 b3 c3 d3 f3 g3 h3 a4 b4 c4 d4 f4 g4 h4 Na3 Nc3 Ne2 Nf3 Nh3 Be2 Bd3 Bc4 Bb5 Ba6 Qe2 Qf3 Qg4 Qh5 Ke2"
+}

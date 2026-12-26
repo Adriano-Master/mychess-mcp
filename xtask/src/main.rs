@@ -68,6 +68,8 @@ const ALLOWED_DEPS: &[(&str, &[&str])] = &[
     ("mychess-online", &["mychess-core"]),
     ("mychess-tablebase", &["mychess-core", "mychess-online"]),
     ("mychess-eboard", &["mychess-core"]),
+    // LLM HTTP client (M10-3b, ADR 0021, D4901): no internal dependency.
+    ("mychess-llm", &[]),
     (
         "mychess-app",
         &[
@@ -79,12 +81,27 @@ const ALLOWED_DEPS: &[(&str, &[&str])] = &[
             "mychess-online",
             "mychess-tablebase",
             "mychess-eboard",
+            "mychess-llm",
         ],
     ),
     ("mychess-gui", &["mychess-app", "mychess-core"]),
     (
         "mychess-cli",
         &["mychess-core", "mychess-pgn", "mychess-db", "mychess-book"],
+    ),
+    // Shell of the MCP server (M10, ADR 0020, D4701): domain crates and the pure
+    // modules of `mychess-app`, never the MVU machinery (`.claude/rules/mcp.md`).
+    (
+        "mychess-mcp",
+        &[
+            "mychess-core",
+            "mychess-pgn",
+            "mychess-db",
+            "mychess-engine",
+            "mychess-book",
+            "mychess-tablebase",
+            "mychess-app",
+        ],
     ),
 ];
 

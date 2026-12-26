@@ -20,4 +20,7 @@ doc-valid-idents = [
     "Syzygy",
     "Gaviota",
     "Novag",
+    "OpenAI",
+    "OpenRouter",
+    "LM Studio",
 ]

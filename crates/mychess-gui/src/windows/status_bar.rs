@@ -94,7 +94,9 @@ fn shortcut_issue_text(i18n: &I18n, issue: &ShortcutIssue) -> String {
 pub fn prefs_issue_text(i18n: &I18n, issue: &PrefsIssue) -> String {
     let mut args = FluentArgs::new();
     match issue {
-        PrefsIssue::InvalidValue { key } | PrefsIssue::Clamped { key } => {
+        PrefsIssue::InvalidValue { key }
+        | PrefsIssue::Clamped { key }
+        | PrefsIssue::Migrated { key } => {
             args.set("key", key.as_str());
         }
         PrefsIssue::NewerVersion { found } => args.set("found", *found),
@@ -513,6 +515,9 @@ mod tests {
             },
             PrefsIssue::Clamped {
                 key: "board.animation_ms".to_owned(),
+            },
+            PrefsIssue::Migrated {
+                key: "assistant.base_url".to_owned(),
             },
             PrefsIssue::NewerVersion { found: 9 },
             PrefsIssue::Unreadable,

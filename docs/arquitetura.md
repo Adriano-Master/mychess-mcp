@@ -132,13 +132,15 @@ do snapshot continuem válidos depois de restaurá-lo. Consequências para o
 | `mychess-pgn` | Leitor de PGN próprio e tolerante (separador de partidas em streaming + análise pura por partida, ADR 0006); escritor de PGN com as opções do Scid; EPD (`EpdBook`: leitura, escrita, consultas); leitura do arquivo `.eco` (decodificação, `.gz`); escritores de documento `export` (HTML por partida, LaTeX/`xskak`, tabela NAG→LaTeX; M7-4a); codificações (`chardetng`/`encoding_rs`) e gzip (`flate2`). `pgn-reader` só em `dev-dependencies` (oráculo de testes) | core | criado |
 | `mychess-db` | Formato SI4 (`.si4/.sn4/.sg4`), PGN como banco, filtros, buscas, árvore de aberturas, ordenação, duplicatas, compactação, *spelling*, exportação de arquivos (PGN, HTML, LaTeX, EPD do filtro, lista de partidas, CSV, volumes do visualizador HTML; M7-4a) | core, pgn | criado |
 | `mychess-engine` | Protocolos UCI (M4-1: `Engine`/`EngineEvents` sobre uma tarefa de sessão com máquina de estados, parser próprio, processo com `tokio::process`, log em anel, engine falsa em `testing`) e XBoard (M4-2: `xboard/` com `features`, `quirks`, `thinking`, `format`, `handshake` e `session`; mesma API `Engine`, escolhida por `EngineConfig.protocol`; `detect_protocol`/`probe_xboard`; engine falsa XBoard em `testing`), sessões de análise, torneios entre engines. Mais detalhes em 3.2 | core | UCI e XBoard criados |
-| `mychess-app` | Estado da aplicação, `Message`, `update`, `Effect`/`perform`, preferências, view-models | core, pgn, db, engine, book, online, tablebase (+ planejados abaixo); a dependência em `online` existe desde a M8-3b (módulo `online/`: sessão, bloqueio de assistência, importação) | criado |
+| `mychess-app` | Estado da aplicação, `Message`, `update`, `Effect`/`perform`, preferências, view-models | core, pgn, db, engine, book, online, tablebase, llm (+ planejados abaixo); a dependência em `llm` existe desde a M10-3c (módulo `assistant/`: laço do agente, ferramentas da partida aberta, chave de API); a dependência em `online` existe desde a M8-3b (módulo `online/`: sessão, bloqueio de assistência, importação) | criado |
 | `mychess-gui` | Binário `mychess`: iced, janelas e painéis, widgets, temas, i18n, assets | app, core | criado |
 | `mychess-book` | Livros Polyglot: leitura, escrita, edição e ajuste (usado pelo `mychess-app` no jogo contra a engine, M8-1, no `BookProbe` da anotação e do relatório e na janela do livro, M5-6) | core | criado (núcleo, M5-5; janela, M5-6) |
 | `mychess-tablebase` | Syzygy local (`shakmaty-syzygy`, sem `mmap`), consulta online do Lichess (cliente HTTP do `mychess-online`, com cache), resultado e ordenação dos lances, gerador de posições de treino (M8-8, ADR 0012) | core, online | criado (M8-8a) |
 | `mychess-eboard` | Tabuleiros eletrônicos (M8-10, ADR 0014): protocolo do Novag Citrine (porta serial com `serialport`, sem udev), protocolo do *input engine* (DGT; processo filho), lance do tabuleiro → lance legal, sessões assíncronas com *timeouts* e dublês em `testing` | core | criado (M8-10a) |
 | `mychess-online` | Cliente do Lichess pelo Board API (M8-3a, ADR 0010): modelos tolerantes, NDJSON (`LineFramer`), `Client` HTTP (`reqwest` + `rustls`/`ring`) com `RequestGate` (uma requisição por vez, 429 com *backoff*, fila prioritária para lances), streams com vigilância de silêncio e reconexão, `TokenStore` (chaveiro, arquivo 0600, memória) e servidor falso em `testing`. Depois: FICS (com timeseal) | core | criado (M8-3a: Lichess) |
 | `mychess-cli` | Ferramentas de linha de comando (equivalentes a `pgnscid`, `scmerge`, `scidt`) | core, pgn, db (não usa o `app`: a CLI não carrega estado de interface) | criado |
+| `mychess-mcp` | Binário `mychess-mcp`: servidor MCP (Model Context Protocol) por stdio para clientes de LLM. Estudos em PGN (`MyChess/Studies/`), validação de lances, engine, tablebase, ECO, árvore, buscas nos bancos (só leitura) e revisão de partida, sobre o `rmcp`. Casca par da GUI e da CLI; do `app` usa só módulos puros e de configuração (ver 3.3) | core, pgn, db, engine, book, tablebase, app | criado (M10-1a; ferramentas das fatias seguintes em andamento, ADR 0020) |
+| `mychess-llm` | Cliente HTTP de LLM (M10-3b, ADR 0021): conversa neutra (`Turn`, `ToolCall`, `ToolResult`), adaptadores da Anthropic (Messages) e compatível com OpenAI (chat completions), `Client` (`reqwest` + `rustls`/`ring`) com novas tentativas e limites, `ApiKey` (zeroize) e presets; servidor falso em `testing` | — | criado (M10-3b) |
 | `xtask` | Automação do workspace (`cargo xtask …`), só `std` | — | criado |
 
 Regras (dependências **normais e de build**; `dev-dependencies` são livres):
@@ -304,6 +306,91 @@ entregue em 2026-10-21:
   Os auxiliares de fila de eventos das duas sessões ainda são duplicados
   (dívida registrada nas specs).
 
+### 3.3 Servidor MCP em `mychess-mcp` (M10-1, criado na fatia a)
+
+Especificação: [`specs/m10-1-servidor-mcp.md`](specs/m10-1-servidor-mcp.md);
+decisão: [ADR 0020](adr/0020-servidor-mcp.md).
+
+```text
+ cliente de LLM (Claude Code, Claude Desktop, ...)
+        │ JSON-RPC por stdio (protocolo MCP 2026-07-28, sem estado)
+ mychess-mcp ── protocol/ (rmcp, adaptador fino) ── study/, runtime/
+        │
+        ├── core, pgn, db, engine, book, tablebase   (chamadas diretas)
+        └── app: llm_tools (ferramentas, compartilhadas com o assistente da
+                 ADR 0021), engines, start, prefs (leitura), report,
+                 annotate, analysis (formatação) e online::read_marker
+```
+
+- **Ferramentas em `mychess_app::llm_tools`** (M10-3a, D4905). O catálogo, os
+  erros (`ToolError`), `position_describe`, `moves_validate`, o leitor de
+  *movetext* e a tabela de famílias do bloqueio online moram nesse módulo puro
+  do `mychess-app`, compartilhado com o assistente dentro do app
+  ([ADR 0021](adr/0021-assistente-llm-no-app.md)). Quem não usa as macros do
+  `rmcp` chama `llm_tools::specs` e `llm_tools::call` (nome + JSON). O
+  `mychess-mcp` só adapta: `protocol/` liga as funções ao `rmcp` e o
+  `runtime::guard` lê o marcador da partida online.
+- **Terceira casca.** Como a GUI e a CLI, o `mychess-mcp` fica no topo e nada
+  depende dele. Ao contrário da GUI, **não** passa pelo MVU: não usa
+  `AppState`, `update`, `Message`, `Effect` nem `perform`. Do `mychess-app`
+  usa só funções puras e de configuração, para não duplicar `engines.toml`, a
+  pasta do usuário, a classificação de lances e as regras da anotação.
+- **Sem estado de protocolo.** O estado entre chamadas usa identificadores
+  emitidos pelo servidor: `study_id` (arquivo em `MyChess/Studies/`,
+  persistente), `result_id` (busca) e `job_id` (tarefa longa), estes dois em
+  memória.
+- **Fundamentado.** Lances só entram em estudo depois do validador do
+  `mychess-core`; `[%eval]` e linhas de engine só são gravados pelo servidor,
+  com procedência. Nós de estudo são endereçados por caminho de lances em SAN
+  ([`formatos/estudo-mychess.md`](formatos/estudo-mychess.md)), porque o
+  `NodeId` não sobrevive a uma recarga (2.2.1).
+- **Seguro por padrão.** Caixa de areia de arquivos, engines só da lista
+  configurada, SI4 somente leitura (o único gravador de um banco continua sendo
+  a GUI ou a CLI), rede desligada e bloqueio de assistência pelo marcador de
+  partida online (`online-active.toml`, M8-3), que agora vale entre processos.
+- **`stdout` é do protocolo:** nenhum `println!`; log por `tracing` em
+  `stderr` ou arquivo.
+
+### 3.4 Cliente de LLM em `mychess-llm` (M10-3b)
+
+Especificação: [`specs/m10-3-assistente.md`](specs/m10-3-assistente.md)
+(seção 4); decisão: [ADR 0021](adr/0021-assistente-llm-no-app.md).
+
+- **Sem dependência interna.** O crate só fala HTTP e JSON; o `mychess-app` o
+  envolve em `Effect`s (D4901) e converte o catálogo de ferramentas em
+  `ToolDef`. A GUI não o conhece.
+- **Dois adaptadores, uma API.** `anthropic` (`POST /v1/messages`, versão
+  `2026-10-21`, sem amostragem nem `thinking`) e `openai` (`POST
+  /chat/completions`, tolerante com Ollama e LM Studio) são funções puras de
+  corpo e resposta; o `Client` cuida do transporte, das novas tentativas
+  (D4927) e dos limites (corpo de 8 MiB, tempos).
+- **`native` reenviado literalmente.** `AssistantTurn::native` guarda a
+  mensagem do provedor como veio (`thinking`, `fallback` e tipos
+  desconhecidos incluídos) e é o que volta na próxima requisição; `text` e
+  `tool_calls` são derivados. Única alteração permitida: o `id` gerado
+  (`call_<n>`) quando um servidor compatível com OpenAI não manda um, gravado
+  também no `native` para o reenvio casar.
+- **Segurança da chave.** `ApiKey` apaga a memória (`zeroize`) e esconde o
+  valor em `Debug`/`Display`; a chave só vai por `https` ou *loopback*
+  (`Error::InsecureKeyTransport` antes de conectar), cabeçalho marcado como
+  sensível, sem redirecionamentos e com o valor removido das mensagens do
+  provedor. O log (`tracing`) traz só provedor, modelo, status, duração e
+  *tokens*.
+- **Testes sem rede.** A feature `testing` expõe `FakeLlm`, um servidor HTTP
+  local com roteiro de respostas e captura das requisições.
+- **O laço do agente fica no `mychess-app` (M10-3c).** `assistant/` guarda a
+  conversa (`Vec<Turn>` do `mychess-llm` + itens de exibição), a geração e os
+  limites (rodadas, 16 chamadas por resposta, 16 KiB por resultado, 400 KiB de
+  conversa). A chamada ao modelo e as ferramentas de domínio
+  (`llm_tools::call`) são `Effect`s; as ferramentas da partida aberta
+  (`game_current`, `game_add_moves`, `game_annotate`) rodam no `update`, por
+  `GameSession::edit` em grupo de edição. O cliente HTTP nasce no `perform`
+  dentro de um `AssistantHandle` (`Arc` comparado por ponteiro, também dono do
+  *cache* da chave e da tarefa em andamento): Cancelar aborta a tarefa. A
+  chave de API usa os cofres de `mychess_online::token` (chaveiro ou arquivo
+  0600, por preset) e nunca vai às preferências. `Family::Assistant` bloqueia o
+  que inicia trabalho durante uma partida online.
+
 ## 4. Organização interna de um crate
 
 ```
@@ -370,6 +457,7 @@ crates/mychess-xxx/
 | `.ssp` | *Spelling* (correção de nomes de jogadores, eventos, locais, rodadas) | `mychess-db` | Formato do Scid |
 | Polyglot `.bin` | Livros de abertura | `mychess-book` | Especificação Polyglot |
 | Syzygy `.rtbw/.rtbz` | Tablebases | `mychess-tablebase` | Via `shakmaty-syzygy` |
+| Estudo (`.pgn` + `.study.toml`) | Estudos criados pelo servidor MCP | `mychess-mcp` (planejado) | PGN comum com tags no estilo do Lichess; formato próprio do lado `.study.toml`. [`formatos/estudo-mychess.md`](formatos/estudo-mychess.md) |
 
 O mapa de onde cada formato é lido e gravado no código do Scid está em
 [`referencia-scid.md`](referencia-scid.md).

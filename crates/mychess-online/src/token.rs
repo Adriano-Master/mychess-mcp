@@ -38,6 +38,24 @@ impl Token {
         }
     }
 
+    /// Validates a generic secret such as an LLM API key (M10-3c, D4950):
+    /// after trimming, 1 to 1024 visible ASCII characters (`sk-ant-...` keys
+    /// have dashes, which a Lichess token never has).
+    ///
+    /// # Errors
+    /// [`Error::InvalidArgument`] when the text is not a plausible secret. The
+    /// error never contains the text.
+    pub fn new_secret(text: &str) -> Result<Self> {
+        let t = text.trim();
+        let ok =
+            !t.is_empty() && t.len() <= MAX_TOKEN_LEN && t.bytes().all(|b| b.is_ascii_graphic());
+        if ok {
+            Ok(Self(t.to_owned()))
+        } else {
+            Err(Error::InvalidArgument { what: "secret" })
+        }
+    }
+
     /// The secret text. Use only to build the `Authorization` header.
     #[must_use]
     pub fn expose(&self) -> &str {
@@ -143,6 +161,9 @@ fn poisoned() -> Error {
 #[derive(Debug, Clone)]
 pub struct FileStore {
     path: PathBuf,
+    /// Accept any [`Token::new_secret`] text when loading (generic secrets)
+    /// instead of the Lichess token shape.
+    secret: bool,
 }
 
 impl FileStore {
@@ -152,7 +173,30 @@ impl FileStore {
     /// Store at an explicit file path.
     #[must_use]
     pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self {
+            path: path.into(),
+            secret: false,
+        }
+    }
+
+    /// Like [`FileStore::at`], for a generic secret (an LLM API key, D4950):
+    /// same file format and protections, but `load` accepts the shape of
+    /// [`Token::new_secret`]. The "login" argument of the trait methods is
+    /// then just a name that must match (for example the preset).
+    #[must_use]
+    pub fn secret_at(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            secret: true,
+        }
+    }
+
+    /// [`FileStore::secret_at`] for `file_name` inside the local data
+    /// directory of the application, or `None` without a home directory.
+    #[must_use]
+    pub fn secret_in_data_dir(file_name: &str) -> Option<Self> {
+        let dirs = directories::ProjectDirs::from("org", "mychess", "MyChess")?;
+        Some(Self::secret_at(dirs.data_local_dir().join(file_name)))
     }
 
     /// Store in the local (non-roaming) data directory of the application,
@@ -249,7 +293,12 @@ impl TokenStore for FileStore {
             return Ok(None);
         }
         // A corrupt file counts as "no token", never as an error carrying content.
-        Ok(Token::new(token).ok())
+        let parsed = if self.secret {
+            Token::new_secret(token)
+        } else {
+            Token::new(token)
+        };
+        Ok(parsed.ok())
     }
 
     fn save(&self, login: &str, token: &Token) -> Result<()> {
@@ -306,23 +355,51 @@ impl TokenStore for FileStore {
 
 /// Token in the system keychain: Keychain (macOS), Credential Manager
 /// (Windows), Secret Service (Linux). Service `mychess`, user
-/// `lichess:<login>`.
+/// `lichess:<login>` (or `<prefix><name>` for [`KeyringStore::for_secrets`]).
 #[cfg(feature = "keyring-store")]
-#[derive(Debug, Default, Clone, Copy)]
-pub struct KeyringStore;
+#[derive(Debug, Clone, Copy)]
+pub struct KeyringStore {
+    /// Start of the keychain user name.
+    prefix: &'static str,
+    /// Accept the [`Token::new_secret`] shape when loading.
+    secret: bool,
+}
+
+#[cfg(feature = "keyring-store")]
+impl Default for KeyringStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 #[cfg(feature = "keyring-store")]
 impl KeyringStore {
     const SERVICE: &'static str = "mychess";
 
-    /// New handle (the keychain is touched only by the trait methods).
+    /// New handle for Lichess tokens (the keychain is touched only by the
+    /// trait methods).
     #[must_use]
     pub fn new() -> Self {
-        Self
+        Self {
+            prefix: "lichess:",
+            secret: false,
+        }
     }
 
-    fn entry(login: &str) -> Result<keyring::Entry> {
-        keyring::Entry::new(Self::SERVICE, &format!("lichess:{login}")).map_err(|e| keyring_err(&e))
+    /// A handle for generic secrets (LLM API keys, D4950): the keychain user
+    /// is `<prefix><name>` (for example `assistant:anthropic`) and `load`
+    /// accepts the shape of [`Token::new_secret`].
+    #[must_use]
+    pub fn for_secrets(prefix: &'static str) -> Self {
+        Self {
+            prefix,
+            secret: true,
+        }
+    }
+
+    fn entry(&self, login: &str) -> Result<keyring::Entry> {
+        keyring::Entry::new(Self::SERVICE, &format!("{}{login}", self.prefix))
+            .map_err(|e| keyring_err(&e))
     }
 }
 
@@ -347,21 +424,26 @@ fn keyring_err(e: &keyring::Error) -> Error {
 #[cfg(feature = "keyring-store")]
 impl TokenStore for KeyringStore {
     fn load(&self, login: &str) -> Result<Option<Token>> {
-        match Self::entry(login)?.get_password() {
-            Ok(text) => Ok(Token::new(&text).ok()),
+        match self.entry(login)?.get_password() {
+            Ok(text) => Ok(if self.secret {
+                Token::new_secret(&text)
+            } else {
+                Token::new(&text)
+            }
+            .ok()),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(keyring_err(&e)),
         }
     }
 
     fn save(&self, login: &str, token: &Token) -> Result<()> {
-        Self::entry(login)?
+        self.entry(login)?
             .set_password(token.expose())
             .map_err(|e| keyring_err(&e))
     }
 
     fn delete(&self, login: &str) -> Result<()> {
-        match Self::entry(login)?.delete_credential() {
+        match self.entry(login)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(keyring_err(&e)),
         }
@@ -394,6 +476,39 @@ mod tests {
         let e = Token::new("bad token SECRETVALUE").err();
         assert!(!format!("{e:?}").contains("SECRET"));
         assert!(!format!("{:?}", MemoryStore::new()).contains("SECRET"));
+    }
+
+    #[test]
+    fn secret_shape_accepts_dashes_but_not_blanks_or_controls() {
+        assert!(Token::new_secret("sk-ant-api03-AbC_123").is_ok());
+        assert!(Token::new("sk-ant-api03-AbC_123").is_err());
+        assert!(Token::new_secret("  sk-x \n").is_ok());
+        for bad in ["", "   ", "has space", "tab\tinside", "caf\u{e9}"] {
+            assert!(Token::new_secret(bad).is_err(), "{bad:?}");
+        }
+        assert!(Token::new_secret(&"a".repeat(1025)).is_err());
+        let err = Token::new_secret("bad secret SECRETVALUE").err();
+        assert!(!format!("{err:?}").contains("SECRET"));
+    }
+
+    #[test]
+    fn secret_file_store_round_trip_and_lichess_store_stays_strict() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("assistant-anthropic-key");
+        let s = FileStore::secret_at(&path);
+        let key = Token::new_secret("sk-ant-api03-xyz").expect("secret");
+        s.save("anthropic", &key).expect("save");
+        assert_eq!(s.load("anthropic").expect("load"), Some(key.duplicate()));
+        assert!(s.load("openai").expect("load").is_none());
+        // The strict (Lichess) view of the same file finds a corrupt token.
+        assert!(
+            FileStore::at(&path)
+                .load("anthropic")
+                .expect("load")
+                .is_none()
+        );
+        s.delete("anthropic").expect("delete");
+        assert!(!path.exists());
     }
 
     #[test]

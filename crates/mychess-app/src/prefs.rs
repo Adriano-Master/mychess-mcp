@@ -436,6 +436,10 @@ pub struct Preferences {
     /// The tablebases (spec M8-8, D2562), in the `[tablebase]` table.
     /// (Boxed so that `Message::PreferencesLoaded` stays small.)
     pub tablebase: Box<crate::tablebase::TablebasePrefs>,
+    /// The AI assistant (spec M10-3, D4940), in the `[assistant]` table. The
+    /// API key is not here.
+    /// (Boxed so that `Message::PreferencesLoaded` stays small.)
+    pub assistant: Box<crate::assistant::AssistantPrefs>,
     /// The electronic board (spec M8-10, D2740), in the `[eboard]` table.
     /// (Boxed so that `Message::PreferencesLoaded` stays small.)
     pub eboard: Box<crate::eboard::EboardPrefs>,
@@ -547,6 +551,7 @@ impl Default for Preferences {
             online: Box::default(),
             fics: Box::default(),
             tablebase: Box::default(),
+            assistant: Box::default(),
             eboard: Box::default(),
             sound: Box::default(),
             engine_view: Box::default(),
@@ -594,6 +599,12 @@ pub enum PrefsIssue {
         /// Dotted key.
         key: String,
     },
+    /// An old value was rewritten to its current form (for example the
+    /// Ollama address without the `/v1` suffix, D5062).
+    Migrated {
+        /// Dotted key.
+        key: String,
+    },
     /// The file was written by a newer version; what is understood was
     /// read, and a backup is kept before the file is rewritten.
     NewerVersion {
@@ -617,6 +628,7 @@ impl PrefsIssue {
         match self {
             PrefsIssue::InvalidValue { .. } => "prefs-issue-invalid-value",
             PrefsIssue::Clamped { .. } => "prefs-issue-clamped",
+            PrefsIssue::Migrated { .. } => "prefs-issue-migrated",
             PrefsIssue::NewerVersion { .. } => "prefs-issue-newer-version",
             PrefsIssue::Unreadable => "prefs-issue-unreadable",
             PrefsIssue::SaveFailed(_) => "prefs-issue-save-failed",

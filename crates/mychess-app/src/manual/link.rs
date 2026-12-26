@@ -142,12 +142,15 @@ pub enum HelpContext {
     /// The window layouts: the save, restore, rename and clear menus and
     /// their dialogs (spec M9-8, D4870).
     Layouts,
+    /// The AI assistant panel (spec M10-3, D4960).
+    Assistant,
     /// Nothing recognized: the table of contents.
     Unknown,
 }
 
 /// The chapter (and heading) `F1` opens for a context (D4062). The headings
-/// are only given for sections without accents; today none is needed.
+/// are only given for sections without accents; today only the assistant
+/// has one (`assistente-de-ia`, D4967).
 #[must_use]
 pub fn help_target(context: HelpContext) -> (usize, Option<&'static str>) {
     let chapter = match context {
@@ -162,6 +165,8 @@ pub fn help_target(context: HelpContext) -> (usize, Option<&'static str>) {
         HelpContext::Players => 9,
         HelpContext::Reports => 10,
         HelpContext::Appearance | HelpContext::Layouts => 11,
+        HelpContext::Appearance => 11,
+        HelpContext::Assistant => return (6, Some("assistente-de-ia")),
     };
     (chapter, None)
 }
@@ -306,10 +311,17 @@ mod tests {
             (C::Reports, 10),
             (C::Appearance, 11),
             (C::Layouts, 11),
+            (C::Assistant, 6),
         ];
         for (context, chapter) in table {
             assert_eq!(help_target(context).0, chapter, "{context:?}");
         }
+        assert_eq!(
+            help_target(C::Assistant).1,
+            Some("assistente-de-ia"),
+            "the assistant opens its own section"
+        );
+        assert_eq!(help_target(C::Engines).1, None);
     }
 
     #[test]

@@ -272,6 +272,7 @@ fn every_engines_key_named_in_the_gui_and_the_app_exists_in_the_files() {
         .chain(ftl_ids("en-US", "eco.ftl"))
         // M8-8: the tablebase item. M8-10c: the electronic board item.
         .chain(ftl_ids("en-US", "tablebase.ftl"))
+        .chain(ftl_ids("en-US", "assistant.ftl"))
         .chain(ftl_ids("en-US", "eboard.ftl"))
         // M6-3c: the players, tournaments and spelling group of the Tools menu.
         .chain(ftl_ids("en-US", "player_tools.ftl"))

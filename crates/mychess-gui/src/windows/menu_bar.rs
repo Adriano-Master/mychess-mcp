@@ -1263,7 +1263,18 @@ fn tablebase_entry(app: &AppState, ui: &UiState) -> MenuEntry {
     }
 }
 
-/// The analysis windows (analysis, score graph, tablebases) and the openings
+/// Spec M10-3d: the AI assistant panel (no default key).
+fn assistant_entry(app: &AppState, ui: &UiState) -> MenuEntry {
+    MenuEntry::Item {
+        label: Label::Key("menu-tools-assistant"),
+        shortcut: first_binding(app, Action::ToggleAssistantPane),
+        action: Some(Message::Ui(UiMessage::TogglePane(PaneKind::Assistant))),
+        checked: Some(ui.is_open(PaneKind::Assistant)),
+        icon: None,
+    }
+}
+
+/// The analysis windows (analysis, score graph, tablebases, assistant) and the openings
 /// (tree, book) of the tools menu. The ECO browser follows the openings.
 fn push_pane_entries(entries: &mut Vec<MenuEntry>, app: &AppState, ui: &UiState) {
     let pane = |key: &'static str, action: Action, kind: PaneKind| MenuEntry::Item {
@@ -1286,6 +1297,8 @@ fn push_pane_entries(entries: &mut Vec<MenuEntry>, app: &AppState, ui: &UiState)
     ));
     // Spec M8-8: the tablebase panel.
     entries.push(tablebase_entry(app, ui));
+    // Spec M10-3d: the AI assistant panel.
+    entries.push(assistant_entry(app, ui));
     entries.push(MenuEntry::Group("menu-group-openings"));
     // Spec M5-2: the opening tree panel (Command+Shift+T).
     entries.push(pane(
@@ -1809,7 +1822,7 @@ fn icon_for(key: &str) -> Option<Icon> {
         "menu-search-material" => Icon::Material,
         "menu-search-header" => Icon::Search,
         // Play.
-        "menu-play-engine" | "menu-play-tactical" => Icon::Bot,
+        "menu-play-engine" | "menu-play-tactical" | "menu-tools-assistant" => Icon::Bot,
         "menu-play-tournament" | "menu-stats-find-tournaments" => Icon::Trophy,
         "menu-play-tournament-resume" => Icon::Play,
         "menu-play-tournament-panel" | "menu-file-epd" | "menu-tools-epd" => Icon::ListOrdered,
@@ -2162,6 +2175,7 @@ mod tests {
                 "menu-tools-analysis-window",
                 "menu-tools-graph",
                 "menu-tools-tablebase",
+                "menu-tools-assistant",
                 "group:menu-group-openings",
                 "menu-tools-tree",
                 "menu-tools-book",

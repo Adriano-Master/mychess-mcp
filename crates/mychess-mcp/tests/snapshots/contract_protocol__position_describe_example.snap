@@ -1,0 +1,113 @@
+---
+source: crates/mychess-mcp/tests/contract_protocol.rs
+expression: "serde_json::to_string_pretty(&example(&describe)).expect(\"json\")"
+---
+{
+  "is_error": false,
+  "structured": {
+    "board": "8 r . . . k . . .\n7 . . N . . . . .\n6 . . . . . . . .\n5 . . . . . . . .\n4 . . . . . . . .\n3 . . . . . . . .\n2 . . . . . . . .\n1 . . . . K . . .\n  a b c d e f g h",
+    "fen": "r3k3/2N5/8/8/8/8/8/4K3 b - - 1 1",
+    "fullmove": 1,
+    "in_check": true,
+    "legal_moves": [
+      "Kd7",
+      "Ke7",
+      "Kf7",
+      "Kd8",
+      "Kf8"
+    ],
+    "material": {
+      "balance": -2,
+      "black": {
+        "bishops": 0,
+        "knights": 0,
+        "pawns": 0,
+        "queens": 0,
+        "rooks": 1
+      },
+      "white": {
+        "bishops": 0,
+        "knights": 1,
+        "pawns": 0,
+        "queens": 0,
+        "rooks": 0
+      }
+    },
+    "motifs": {
+      "discovered_attacks": [],
+      "forks": [
+        {
+          "involved": [
+            {
+              "piece": "N",
+              "role": "forker",
+              "square": "c7"
+            },
+            {
+              "piece": "r",
+              "role": "victim",
+              "square": "a8"
+            },
+            {
+              "piece": "k",
+              "role": "victim",
+              "square": "e8"
+            }
+          ],
+          "kind": "fork",
+          "side": "white"
+        }
+      ],
+      "hanging": [
+        {
+          "involved": [
+            {
+              "piece": "N",
+              "role": "attacker",
+              "square": "c7"
+            },
+            {
+              "piece": "r",
+              "role": "target",
+              "square": "a8"
+            }
+          ],
+          "kind": "hanging",
+          "side": "white"
+        }
+      ],
+      "pins": [],
+      "skewers": []
+    },
+    "phase": "endgame",
+    "side_to_move": "black",
+    "status": "ongoing",
+    "structure": {
+      "bishop_pair": {
+        "black": false,
+        "white": false
+      },
+      "doubled_pawns": {
+        "black": [],
+        "white": []
+      },
+      "exposed_king": {
+        "black": false,
+        "white": false
+      },
+      "isolated_pawns": {
+        "black": [],
+        "white": []
+      },
+      "king_shield": {
+        "black": 0,
+        "white": 0
+      },
+      "passed_pawns": {
+        "black": [],
+        "white": []
+      }
+    }
+  },
+  "text": "r3k3/2N5/8/8/8/8/8/4K3 b - - 1 1\nBlack to move (move 1), status ongoing, in check.\n5 legal moves: Kd7 Ke7 Kf7 Kd8 Kf8\nMaterial balance -2 (White minus Black), phase endgame.\n8 r . . . k . . .\n7 . . N . . . . .\n6 . . . . . . . .\n5 . . . . . . . .\n4 . . . . . . . .\n3 . . . . . . . .\n2 . . . . . . . .\n1 . . . . K . . .\n  a b c d e f g h\nMotifs: 0 pins, 0 skewers, 1 forks, 0 discovered attacks, 1 hanging."
+}

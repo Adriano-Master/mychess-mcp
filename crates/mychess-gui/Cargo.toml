@@ -53,6 +53,9 @@ mychess-engine.workspace = true
 mychess-online.workspace = true
 # The stub sources that feed the tablebase panel tests (dev only).
 mychess-tablebase = { workspace = true, features = ["testing"] }
+# The fake LLM server and the memory key stores of the assistant panel tests
+# (dev only, like `mychess-tablebase` with `testing`).
+mychess-llm = { workspace = true, features = ["testing"] }
 serde_json.workspace = true
 fluent-syntax.workspace = true
 iced_test.workspace = true

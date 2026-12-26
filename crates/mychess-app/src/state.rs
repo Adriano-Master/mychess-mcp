@@ -12,6 +12,8 @@ mod analysis_tests;
 mod annotate_flow;
 #[cfg(test)]
 mod annotate_tests;
+mod assistant_flow;
+mod assistant_game_flow;
 mod bases_flow;
 mod book_flow;
 #[cfg(test)]
@@ -281,6 +283,8 @@ pub(crate) struct Flow {
     pub(crate) calvar: crate::calvar::CalvarFlow,
     /// The tablebase panel and the endgame training (spec M8-8).
     pub(crate) tablebase: tablebase_flow::TablebaseFlow,
+    /// The AI assistant (spec M10-3).
+    pub(crate) assistant: assistant_flow::AssistantFlow,
     /// The electronic board (spec M8-10).
     pub(crate) eboard: crate::eboard::EboardState,
     /// The sounds and their window (spec M8-11).
@@ -737,6 +741,7 @@ fn update_body(state: &mut AppState, message: Message) -> Vec<Effect> {
         Message::Tactics(message) => state.tactics_message(message, &mut effects),
         Message::Calvar(message) => state.calvar_message(message, &mut effects),
         Message::Tablebase(message) => state.tablebase_message(message, &mut effects),
+        Message::Assistant(message) => state.assistant_message(message, &mut effects),
         Message::Crosstable(message) => state.crosstable_message(message, &mut effects),
         Message::Spelling(message) => state.spelling_message(message, &mut effects),
         Message::Maintenance(message) => state.maintenance_message(message, &mut effects),
@@ -766,6 +771,8 @@ fn update_body(state: &mut AppState, message: Message) -> Vec<Effect> {
             // The score is written and the game of the user comes back
             // before the program asks about unsaved changes (D1935).
             state.tactics_stop(&mut effects);
+            state.assistant_cancel();
+            state.assistant_close_engines(&mut effects);
             state.online_quit(&mut effects);
             state.fics_quit(&mut effects);
             state.eboard_quit(&mut effects);

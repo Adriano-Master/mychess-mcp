@@ -62,6 +62,8 @@ pub enum PaneKind {
     Epd,
     /// The Arena tournament of Lichess (spec m8-13, D3965).
     Arena,
+    /// The AI assistant panel (spec M10-3, D4960).
+    Assistant,
 }
 
 impl PaneKind {
@@ -85,6 +87,7 @@ impl PaneKind {
             PaneKind::PieceTracker => "piece-tracker",
             PaneKind::Epd => "epd",
             PaneKind::Arena => "lichess-arena",
+            PaneKind::Assistant => "assistant",
         }
     }
 
@@ -108,6 +111,7 @@ impl PaneKind {
             "piece-tracker" => Some(PaneKind::PieceTracker),
             "epd" => Some(PaneKind::Epd),
             "lichess-arena" => Some(PaneKind::Arena),
+            "assistant" => Some(PaneKind::Assistant),
             _ => None,
         }
     }

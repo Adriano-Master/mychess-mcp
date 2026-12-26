@@ -1,0 +1,31 @@
+[package]
+name = "mychess-llm"
+description = "HTTP client for LLM providers (Anthropic Messages and OpenAI-compatible chat completions) with tool calling, retries and a fake server for tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Exposes `mychess_llm::testing` (local fake LLM server). For tests only (also
+# used by the `mychess-app` tests through `[dev-dependencies]`).
+testing = ["tokio/net", "tokio/io-util", "tokio/rt", "tokio/macros"]
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+zeroize.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+# Self dev-dependency: turns the `testing` feature on for `cargo test`.
+mychess-llm = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt", "macros", "test-util"] }
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true

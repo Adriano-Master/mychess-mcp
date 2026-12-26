@@ -31,6 +31,8 @@ mychess-app = { path = "crates/mychess-app" }
 mychess-online = { path = "crates/mychess-online" }
 mychess-tablebase = { path = "crates/mychess-tablebase" }
 mychess-eboard = { path = "crates/mychess-eboard" }
+mychess-mcp = { path = "crates/mychess-mcp" }
+mychess-llm = { path = "crates/mychess-llm" }
 
 # Xadrez (GPL-3.0-or-later, mesmo autor do python-chess)
 shakmaty = "0.30.2"
@@ -67,7 +69,7 @@ smallvec = "1.16.3"
 bitflags = "2.13.2"
 directories = "6.0.0"
 
-# Rede (somente mychess-online; spec m8-3, D1303/D1304/D1307, ADR 0010).
+# Rede (somente mychess-online e mychess-llm; spec m8-3 e m10-3, D1303/D1304/D1307, ADR 0010).
 # `reqwest` (MIT OR Apache-2.0) com rustls e SEM provedor criptografico embutido:
 # o provedor e o `ring` (via `rustls`), nao o `aws-lc-rs` padrao, cuja cadeia
 # (`aws-lc-sys`) carrega a licenca OpenSSL, incompativel com a GPLv3 (spec P2/R4).
@@ -75,7 +77,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 rustls = { version = "0.23.4", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1.0.151"
 # PKCE do login OAuth (M8-3d, D3005): `ring` (Apache-2.0 AND ISC) ja e o provedor
-# do rustls; `zeroize` (Apache-2.0 OR MIT) apaga o token da memoria (D3006).
+# do rustls; `zeroize` (Apache-2.0 OR MIT) apaga da memoria o token (mychess-online, D3006)
+# e a chave de API (mychess-llm, D4920).
 ring = { version = "0.17.14", default-features = false, features = ["alloc"] }
 zeroize = "1.9.1"
 # Token no chaveiro do sistema (MIT OR Apache-2.0); so `mychess-online`.
@@ -108,6 +111,14 @@ sys-locale = "0.3.2"
 # ADR 0016). Só mychess-app. `default-features = false` + `text` (coordenadas):
 # sem fontes do sistema, sem imagens raster embutidas. Já está no Cargo.lock via iced.
 resvg = { version = "0.45.1", default-features = false, features = ["text"] }
+
+# Servidor MCP (somente mychess-mcp; spec m10-1, D4702, ADR 0020). `rmcp` e o SDK oficial
+# (Apache-2.0), sem features padrao: `server` + `macros` (+ `transport-io` no binario);
+# `client` so em dev-dependencies, para o cliente em processo dos testes. Fica isolado em
+# `mychess-mcp/src/protocol/`. `schemars` (MIT) gera os esquemas JSON das ferramentas e
+# precisa ser a mesma 1.x que o `rmcp` usa.
+rmcp = { version = "3.8.0", default-features = false }
+schemars = "1.2.3"
 
 # Linha de comando
 clap = { version = "4.6.7", features = ["derive"] }
