@@ -35,6 +35,9 @@ mychess-engine = { workspace = true, features = ["testing"] }
 # Writes the SI4 fixtures of the database tool tests (tests only; the server
 # itself reaches the databases through `mychess-app`).
 mychess-db.workspace = true
+# The stub tables of the `endgame_probe` tests (tests only; the server itself
+# reaches the tablebases through `mychess-app`).
+mychess-tablebase = { workspace = true, features = ["testing"] }
 rmcp = { workspace = true, features = ["client"] }
 tempfile.workspace = true
 pretty_assertions.workspace = true

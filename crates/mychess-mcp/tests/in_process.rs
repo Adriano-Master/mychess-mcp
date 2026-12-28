@@ -107,10 +107,12 @@ async fn discover_gives_instructions_and_the_tool_list() {
             "db_search_moves",
             "db_search_pattern",
             "db_search_position",
+            "endgame_probe",
             "engine_analyze",
             "engine_list",
             "moves_validate",
             "opening_explore",
+            "opening_identify",
             "opening_novelty",
             "player_profile",
             "position_describe"
@@ -396,7 +398,7 @@ async fn toolsets_and_read_only_filter_the_list_and_the_calls() {
         ..Config::default()
     };
     let client = connect(&read_only, true).await;
-    assert_eq!(client.list_all_tools().await.expect("list").len(), 15);
+    assert_eq!(client.list_all_tools().await.expect("list").len(), 17);
     client.cancel().await.expect("cancel");
 }
 

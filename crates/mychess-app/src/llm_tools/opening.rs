@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use mychess_core::{Game, Position};
+use mychess_core::{ClassifyOptions, EcoBook, Game, Position};
 use mychess_db::si4::GameFlags;
 use mychess_db::tree::{
     BestOptions, FastMode, MAX_TREE_NODES, NoCache, Sort, TreeError, TreeOptions, TreeQuery,
@@ -227,6 +227,7 @@ fn limits(params: &OpeningExploreParams) -> (usize, u32) {
 /// with too many different moves, and `io` when the tree fails.
 pub fn explore(
     bases: &[AllowedBase],
+    eco: Option<&EcoBook>,
     params: &OpeningExploreParams,
 ) -> Result<OpeningTree, ToolError> {
     let base = super::db::base_of(bases, &params.base)?;
@@ -254,9 +255,9 @@ pub fn explore(
             hide_moves: false,
             adjust: false,
             fast: FastMode::Slow,
-            // The ECO file belongs to the host, which does not hand it to
-            // the tools yet (the `eco` of a row stays empty).
-            eco_book: None,
+            // With no ECO file configured the `eco` of a row stays empty
+            // (D4729).
+            eco_book: eco,
         },
         &mut state,
         &mut cache,
@@ -342,8 +343,11 @@ pub async fn explore_async(
     ctx: &ToolContext,
     params: &OpeningExploreParams,
 ) -> Result<OpeningTree, ToolError> {
-    let (bases, params) = (ctx.bases_shared(), params.clone());
-    match tokio::task::spawn_blocking(move || explore(&bases, &params)).await {
+    // `ctx.eco()` reads the ECO file on the first call: it belongs in the
+    // blocking task, not on a worker of the runtime.
+    let (bases, ctx, params) = (ctx.bases_shared(), ctx.clone(), params.clone());
+    match tokio::task::spawn_blocking(move || explore(&bases, ctx.eco().as_deref(), &params)).await
+    {
         Ok(result) => result,
         Err(error) => {
             tracing::warn!(%error, "the opening tree crashed");
@@ -747,6 +751,214 @@ pub async fn novelty_async(
         Ok(result) => result,
         Err(error) => {
             tracing::warn!(%error, "the novelty search crashed");
+            Err(ToolError::new(ErrorCode::Io, "the tool could not be run"))
+        }
+    }
+}
+
+/// Name of `opening_identify`.
+pub const IDENTIFY_NAME: &str = "opening_identify";
+
+/// Description of `opening_identify` (at most 600 characters).
+pub const IDENTIFY_DESCRIPTION: &str = "Name the opening of a position or of a line, from the ECO file the user configured: the code, the name, the moves of the ECO line and the half move where the line was matched. The line of an entry ends at the position it matches, so deviation is the move with which the given line goes past the book. Give the position as a FEN or as moves, as position_describe takes it; the deepest line of the book that the moves reach wins, transpositions included. A position no entry covers is an answer with no opening, not an error.";
+
+/// What `opening_identify` found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct IdentifiedOpening {
+    /// The ECO code, with the sub-code of the file when it has one
+    /// (`B22`, `B22b`).
+    pub code: String,
+    /// The name of the opening, as the file writes it.
+    pub name: String,
+    /// The moves of the entry of the book, in SAN.
+    pub line: Vec<String>,
+    /// The half move of the given line that matched the entry (0 = the
+    /// starting position).
+    pub matched_ply: u32,
+}
+
+/// Where the given line goes past the line of the book.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Deviation {
+    /// Half moves up to and including the move that leaves the book.
+    pub ply: u32,
+    /// That move, in SAN.
+    pub san: String,
+}
+
+/// What `opening_identify` answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct OpeningIdentification {
+    /// The opening; absent when no entry of the book covers the position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening: Option<IdentifiedOpening>,
+    /// The first move of the given line past the matched position, which no
+    /// entry of the book covers; absent when the line ends there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deviation: Option<Deviation>,
+}
+
+impl OpeningIdentification {
+    /// A short text for the model.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let Some(found) = &self.opening else {
+            return "No opening of the ECO file covers this position.".to_owned();
+        };
+        let mut text = format!(
+            "{} {} (matched at ply {}): {}.",
+            found.code,
+            found.name,
+            found.matched_ply,
+            found.line.join(" ")
+        );
+        if let Some(out) = &self.deviation {
+            let _ = write!(
+                text,
+                " The line leaves the book with {} at ply {}.",
+                out.san, out.ply
+            );
+        }
+        clip_summary(text)
+    }
+}
+
+/// Arguments of `opening_identify`.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpeningIdentifyParams {
+    /// FEN of the position (X-FEN and Shredder-FEN accepted). Default: the
+    /// standard start position. `moves` are played from it.
+    #[serde(default)]
+    pub fen: Option<String>,
+    /// Moves (SAN or UCI) played from `fen` or from the start position, up
+    /// to 1000. The deepest entry of the book they reach is the answer.
+    #[serde(default)]
+    pub moves: Option<Vec<String>>,
+}
+
+/// The game of a resolved position, to classify.
+fn game_of_line(resolved: &super::position::Resolved) -> Game {
+    let mut game = Game::from_position(resolved.start.clone());
+    let mut node = game.root();
+    for mv in &resolved.moves {
+        match game.add_move(node, *mv) {
+            Ok(next) => node = next,
+            // The moves were just played on this very position by
+            // `resolve`, so this cannot happen; a broken tree only means a
+            // shorter line to classify.
+            Err(error) => {
+                tracing::warn!(%error, "a resolved line cannot be replayed into a game");
+                break;
+            }
+        }
+    }
+    game
+}
+
+/// The moves of a line in SAN, read from the movetext of the book entry.
+fn book_line(moves: &str) -> Vec<String> {
+    let parsed = parse_movetext(moves, &Position::new(), &ReadOptions::default());
+    let game = parsed.game;
+    let mut line: Vec<String> = Vec::new();
+    let mut previous = game.root();
+    for node in game.mainline() {
+        let (Ok(mv), Ok(position)) = (game.mv(node), game.position_at(previous)) else {
+            break;
+        };
+        line.push(position.san(mv).unwrap_or_else(|_| position.uci(mv)));
+        previous = node;
+    }
+    line
+}
+
+/// The SAN moves of the given line, from the start of the game.
+fn line_sans(game: &Game) -> Vec<String> {
+    let mut sans: Vec<String> = Vec::new();
+    let mut previous = game.root();
+    for node in game.mainline() {
+        let (Ok(mv), Ok(position)) = (game.mv(node), game.position_at(previous)) else {
+            break;
+        };
+        sans.push(position.san(mv).unwrap_or_else(|_| position.uci(mv)));
+        previous = node;
+    }
+    sans
+}
+
+/// The move with which `played` leaves the book: the one right after the
+/// position the entry matched. The line of an entry ends exactly at that
+/// position, so anything deeper is already outside the book, whatever order
+/// the line reached it in; comparing the two move lists ply by ply would
+/// call a transposition a deviation (D4803).
+fn deviation_of(played: &[String], matched_ply: u32) -> Option<Deviation> {
+    let index = usize::try_from(matched_ply).ok()?;
+    let san = played.get(index)?;
+    Some(Deviation {
+        ply: matched_ply.saturating_add(1),
+        san: san.clone(),
+    })
+}
+
+/// Runs `opening_identify` (spec section 6.7, D4729).
+///
+/// # Errors
+///
+/// `invalid_position`, `illegal_move` or `limit_exceeded` for the position
+/// itself, and `not_configured` when no ECO file is configured.
+pub fn identify(
+    eco: Option<&EcoBook>,
+    params: &OpeningIdentifyParams,
+) -> Result<OpeningIdentification, ToolError> {
+    let Some(book) = eco else {
+        return Err(ToolError::new(
+            ErrorCode::NotConfigured,
+            "no ECO file is configured",
+        )
+        .with_hint(
+            "The names of the openings come from a Scid `.eco` file: set it in the preferences of MyChess (Files > ECO file).",
+        ));
+    };
+    let moves = params.moves.as_deref().unwrap_or(&[]);
+    let resolved = super::position::resolve(params.fen.as_deref(), moves)?;
+    let game = game_of_line(&resolved);
+    // `classify` is what `identify_opening` (M5-7) calls; the entry itself
+    // is needed here, for the moves of the line.
+    let Some(found) = book.classify(&game, ClassifyOptions::game()) else {
+        return Ok(OpeningIdentification {
+            opening: None,
+            deviation: None,
+        });
+    };
+    let entry = found.entry();
+    let line = book_line(entry.moves());
+    let deviation = deviation_of(&line_sans(&game), found.ply);
+    Ok(OpeningIdentification {
+        opening: Some(IdentifiedOpening {
+            code: found.eco(true).to_string(),
+            name: entry.name().to_owned(),
+            line,
+            matched_ply: found.ply,
+        }),
+        deviation,
+    })
+}
+
+/// [`identify`] with the book of the host, loaded on the first call that
+/// needs it (D4729).
+///
+/// # Errors
+///
+/// As [`identify`], plus `io` when the work cannot be run.
+pub async fn identify_async(
+    ctx: &ToolContext,
+    params: &OpeningIdentifyParams,
+) -> Result<OpeningIdentification, ToolError> {
+    let (ctx, params) = (ctx.clone(), params.clone());
+    match tokio::task::spawn_blocking(move || identify(ctx.eco().as_deref(), &params)).await {
+        Ok(result) => result,
+        Err(error) => {
+            tracing::warn!(%error, "the opening identification crashed");
             Err(ToolError::new(ErrorCode::Io, "the tool could not be run"))
         }
     }

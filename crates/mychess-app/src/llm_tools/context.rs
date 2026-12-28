@@ -1,17 +1,21 @@
 //! The execution context of the tools that need state (D5000): the engines
-//! they may use, the ceilings and the pool of processes.
+//! they may use, the ceilings and the pool of processes, the databases the
+//! host resolved, the ECO book and the tablebases.
 //!
 //! Nothing here knows `AppState`, `Message` or `Effect`; a host builds a
 //! [`ToolContext`] and calls [`call_async`](super::call_async).
 
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use mychess_engine::{EngineConfig, OptionValue, Protocol};
+use mychess_tablebase::{OnlineProbe, PositionProbe};
 
 use super::db::{AllowedBase, ResultSets};
 use super::error::{ErrorCode, ToolError};
 use super::pool::EnginePool;
+use crate::shared::SharedEco;
 
 /// Longest search a host may allow, in seconds (D4721).
 pub const MAX_SEARCH_SECS_LIMIT: u32 = 120;
@@ -157,6 +161,215 @@ impl Default for EngineLimits {
     }
 }
 
+/// The ECO book of the opening tools, as the host offers it (D4729): either
+/// one the host already has in memory (the app loads it for the whole
+/// program) or a file read on the first call that needs it (the server,
+/// which must not read a big file at startup). Cheap to clone.
+#[derive(Clone)]
+pub struct EcoHandle(Arc<EcoInner>);
+
+struct EcoInner {
+    /// The file to read on demand; `None` when the book is already there.
+    path: Option<PathBuf>,
+    /// The book, once it has been loaded. `Some(None)` means the file was
+    /// tried and could not be read: it is not tried again.
+    book: OnceLock<Option<SharedEco>>,
+}
+
+impl fmt::Debug for EcoHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The path of the file never reaches a model, so it stays out of
+        // the Debug of a context that may be logged.
+        f.debug_struct("EcoHandle")
+            .field("from_file", &self.0.path.is_some())
+            .field("loaded", &self.0.book.get().is_some())
+            .finish()
+    }
+}
+
+impl EcoHandle {
+    /// A handle over a book the host already loaded.
+    #[must_use]
+    pub fn ready(book: SharedEco) -> EcoHandle {
+        let cell = OnceLock::new();
+        let already: Result<(), Option<SharedEco>> = cell.set(Some(book));
+        debug_assert!(already.is_ok(), "invariant: the cell was just created");
+        EcoHandle(Arc::new(EcoInner {
+            path: None,
+            book: cell,
+        }))
+    }
+
+    /// A handle over an ECO file, read by the first call that needs it. A
+    /// file that cannot be read counts as no book at all (the tool then
+    /// answers `not_configured`), and is not read again.
+    #[must_use]
+    pub fn from_file(path: impl Into<PathBuf>) -> EcoHandle {
+        EcoHandle(Arc::new(EcoInner {
+            path: Some(path.into()),
+            book: OnceLock::new(),
+        }))
+    }
+
+    /// The book, loading the file on the first call. Reading blocks, so the
+    /// first call of a tool runs this off the async threads.
+    #[must_use]
+    pub fn book(&self) -> Option<SharedEco> {
+        self.0
+            .book
+            .get_or_init(|| {
+                let path = self.0.path.as_deref()?;
+                match mychess_pgn::eco_file::read_eco_file(path) {
+                    Ok(report) => Some(SharedEco::new(report.book)),
+                    Err(error) => {
+                        tracing::warn!(%error, "the ECO file of the tools cannot be read");
+                        None
+                    }
+                }
+            })
+            .clone()
+    }
+}
+
+impl PartialEq for EcoHandle {
+    /// By identity: two handles are the same book only when they are the
+    /// same handle (`EngineSetup` compares them).
+    fn eq(&self, other: &EcoHandle) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The Syzygy tables of `endgame_probe`, as the host offers them: either a
+/// source the host already opened (the app shares the one of its panel) or a
+/// list of folders opened by the first call that needs them (the server,
+/// which must not read the files at startup). Cheap to clone.
+#[derive(Clone)]
+pub struct TablebaseHandle(Arc<TablebaseInner>);
+
+struct TablebaseInner {
+    /// The folders to open on demand; empty when the source is already
+    /// there.
+    dirs: Vec<PathBuf>,
+    /// The source, once it has been opened. `Some(None)` means the folders
+    /// were tried and gave nothing: they are not tried again.
+    tables: OnceLock<Option<Arc<dyn PositionProbe>>>,
+}
+
+impl fmt::Debug for TablebaseHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The folders of the user never reach a model, so they stay out of
+        // the Debug of a context that may be logged.
+        f.debug_struct("TablebaseHandle")
+            .field("folders", &self.0.dirs.len())
+            .field("opened", &self.0.tables.get().is_some())
+            .finish()
+    }
+}
+
+impl TablebaseHandle {
+    /// A handle over tables the host already opened.
+    #[must_use]
+    pub fn ready(tables: Arc<dyn PositionProbe>) -> TablebaseHandle {
+        let cell = OnceLock::new();
+        let already: Result<(), Option<Arc<dyn PositionProbe>>> = cell.set(Some(tables));
+        debug_assert!(already.is_ok(), "invariant: the cell was just created");
+        TablebaseHandle(Arc::new(TablebaseInner {
+            dirs: Vec::new(),
+            tables: cell,
+        }))
+    }
+
+    /// A handle over Syzygy folders, opened by the first call that needs
+    /// them. Folders that give no table at all count as no tables, and are
+    /// not opened again.
+    #[must_use]
+    pub fn from_dirs(dirs: Vec<PathBuf>) -> TablebaseHandle {
+        TablebaseHandle(Arc::new(TablebaseInner {
+            dirs,
+            tables: OnceLock::new(),
+        }))
+    }
+
+    /// The tables, opening the folders on the first call. Opening reads
+    /// files, so a tool runs this off the async threads.
+    #[must_use]
+    pub fn tables(&self) -> Option<Arc<dyn PositionProbe>> {
+        self.0
+            .tables
+            .get_or_init(|| {
+                if self.0.dirs.is_empty() {
+                    return None;
+                }
+                match mychess_tablebase::LocalTablebase::open(&self.0.dirs) {
+                    Ok((tables, _)) if tables.max_pieces() > 0 => {
+                        Some(Arc::new(tables) as Arc<dyn PositionProbe>)
+                    }
+                    Ok(_) => None,
+                    Err(error) => {
+                        tracing::warn!(%error, "the Syzygy folders of the tools cannot be opened");
+                        None
+                    }
+                }
+            })
+            .clone()
+    }
+}
+
+impl PartialEq for TablebaseHandle {
+    /// By identity, as [`EcoHandle`].
+    fn eq(&self, other: &TablebaseHandle) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The online tablebase of `endgame_probe`. A host only builds one when the
+/// user allowed the network (D4730); holding one is the permission.
+#[derive(Clone)]
+pub struct OnlineTables(Arc<dyn OnlineProbe>);
+
+impl fmt::Debug for OnlineTables {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("OnlineTables").finish()
+    }
+}
+
+impl OnlineTables {
+    /// The Lichess tablebase, cached. Nothing is asked until a tool calls
+    /// it. `None` when the client cannot be built.
+    #[must_use]
+    pub fn lichess() -> Option<OnlineTables> {
+        match mychess_tablebase::LichessTablebase::new() {
+            Ok(tables) => Some(OnlineTables(Arc::new(
+                mychess_tablebase::CachedOnline::new(tables),
+            ))),
+            Err(error) => {
+                tracing::warn!(%error, "the online tablebase client cannot be built");
+                None
+            }
+        }
+    }
+
+    /// A handle over a source the host already has (the app shares the one
+    /// of its panel; tests use a fake server).
+    #[must_use]
+    pub fn new(probe: Arc<dyn OnlineProbe>) -> OnlineTables {
+        OnlineTables(probe)
+    }
+
+    /// The source itself.
+    #[must_use]
+    pub fn probe(&self) -> Arc<dyn OnlineProbe> {
+        Arc::clone(&self.0)
+    }
+}
+
+impl PartialEq for OnlineTables {
+    /// By identity, as [`EcoHandle`].
+    fn eq(&self, other: &OnlineTables) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// Everything the stateful tools need. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct ToolContext {
@@ -166,6 +379,9 @@ pub struct ToolContext {
     pool: EnginePool,
     bases: Arc<[AllowedBase]>,
     result_sets: ResultSets,
+    eco: Option<EcoHandle>,
+    tablebase: Option<TablebaseHandle>,
+    online_tablebase: Option<OnlineTables>,
 }
 
 impl ToolContext {
@@ -185,7 +401,53 @@ impl ToolContext {
             pool,
             bases: Vec::new().into(),
             result_sets: ResultSets::new(),
+            eco: None,
+            tablebase: None,
+            online_tablebase: None,
         }
+    }
+
+    /// The same context with the ECO book `eco` (D4729). Without it
+    /// `opening_identify` answers `not_configured` and the `eco` of the
+    /// other answers stays empty.
+    #[must_use]
+    pub fn with_eco(mut self, eco: EcoHandle) -> ToolContext {
+        self.eco = Some(eco);
+        self
+    }
+
+    /// The same context with the tablebases: `local` the Syzygy files the
+    /// host opened, `online` the Lichess tablebase, which a host only hands
+    /// over when the user allowed the network (D4730).
+    #[must_use]
+    pub fn with_tablebase(
+        mut self,
+        local: Option<TablebaseHandle>,
+        online: Option<OnlineTables>,
+    ) -> ToolContext {
+        self.tablebase = local;
+        self.online_tablebase = online;
+        self
+    }
+
+    /// The ECO book, loaded on the first call that asks for it.
+    #[must_use]
+    pub fn eco(&self) -> Option<SharedEco> {
+        self.eco.as_ref().and_then(EcoHandle::book)
+    }
+
+    /// The handle over the local tablebases. Opening them reads files, so
+    /// the handle travels and [`TablebaseHandle::tables`] is called off the
+    /// async threads.
+    #[must_use]
+    pub fn tablebase(&self) -> Option<TablebaseHandle> {
+        self.tablebase.clone()
+    }
+
+    /// The online tablebase; only a host with the network allowed has one.
+    #[must_use]
+    pub fn online_tablebase(&self) -> Option<Arc<dyn OnlineProbe>> {
+        self.online_tablebase.as_ref().map(OnlineTables::probe)
     }
 
     /// The same context over the result store `sets` instead of a fresh

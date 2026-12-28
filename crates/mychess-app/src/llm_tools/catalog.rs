@@ -4,7 +4,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use super::{db, engine, opening, position};
+use super::{db, endgame, engine, opening, position};
 
 /// Longest text summary of a result, in bytes (D4733).
 pub const MAX_SUMMARY_BYTES: usize = 2048;
@@ -116,6 +116,11 @@ pub const CATALOG: &[ToolInfo] = &[
         writes: false,
     },
     ToolInfo {
+        name: opening::IDENTIFY_NAME,
+        group: Group::Opening,
+        writes: false,
+    },
+    ToolInfo {
         name: opening::EXPLORE_NAME,
         group: Group::Opening,
         writes: false,
@@ -123,6 +128,11 @@ pub const CATALOG: &[ToolInfo] = &[
     ToolInfo {
         name: opening::NOVELTY_NAME,
         group: Group::Opening,
+        writes: false,
+    },
+    ToolInfo {
+        name: endgame::PROBE_NAME,
+        group: Group::Endgame,
         writes: false,
     },
     ToolInfo {
@@ -255,8 +265,10 @@ mod tests {
                 "moves_validate",
                 "engine_list",
                 "engine_analyze",
+                "opening_identify",
                 "opening_explore",
                 "opening_novelty",
+                "endgame_probe",
                 "db_list",
                 "db_info",
                 "db_search_header",

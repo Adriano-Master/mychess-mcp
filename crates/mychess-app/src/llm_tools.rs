@@ -21,6 +21,7 @@ mod catalog;
 mod context;
 pub mod db;
 mod dispatch;
+pub mod endgame;
 pub mod engine;
 pub mod error;
 mod families;
@@ -35,7 +36,8 @@ pub use catalog::{
     clip_summary,
 };
 pub use context::{
-    AllowedEngine, EngineLimits, MAX_SEARCH_SECS_LIMIT, ToolContext, executable_exists,
+    AllowedEngine, EcoHandle, EngineLimits, MAX_SEARCH_SECS_LIMIT, OnlineTables, TablebaseHandle,
+    ToolContext, executable_exists,
 };
 pub use db::{
     AllowedBase, BaseFormat, PatternParams, PositionMatch, PresetId, ResultSets, SearchSide,

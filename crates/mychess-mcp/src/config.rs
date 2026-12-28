@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, ValueEnum};
 use mychess_app::engines::{EngineDraft, EngineList, Protocol, RunDefaults, load_engine_list};
 use mychess_app::llm_tools::{
-    AllowedBase, AllowedEngine, BaseFormat, EngineLimits, EnginePool, Exposure, Group, ToolContext,
-    executable_exists, unique_base_id,
+    AllowedBase, AllowedEngine, BaseFormat, EcoHandle, EngineLimits, EnginePool, Exposure, Group,
+    OnlineTables, TablebaseHandle, ToolContext, executable_exists, unique_base_id,
 };
 use mychess_app::online::{MarkerInfo, marker_path, read_marker};
 use mychess_app::start::{
@@ -480,9 +480,12 @@ impl Config {
             .collect()
     }
 
-    /// The context of the engine and database tools: the engines of the list
-    /// (the program is only ever chosen by name), the ceilings, a fresh pool
-    /// (D4719, D4721) and the databases found. Engines run at low priority.
+    /// The context of the engine, database, opening and endgame tools: the
+    /// engines of the list (the program is only ever chosen by name), the
+    /// ceilings, a fresh pool (D4719, D4721), the databases found, the ECO
+    /// file (read by the first call that needs it, D4729) and the Syzygy
+    /// tables. The online tablebase is only offered with `--allow-network`
+    /// (D4730); nothing here touches the network.
     #[must_use]
     pub fn tool_context(&self) -> ToolContext {
         let defaults = RunDefaults {
@@ -498,13 +501,31 @@ impl Config {
                     .with_available(e.exists)
             })
             .collect();
-        ToolContext::new(
+        let mut context = ToolContext::new(
             engines,
             self.engine.clone(),
             EngineLimits::new(self.max_search_secs, self.threads, self.hash_mb),
             EnginePool::new(),
         )
         .with_databases(self.allowed_bases())
+        .with_tablebase(self.local_tables(), self.online_tables());
+        if let Some(path) = &self.eco_file {
+            context = context.with_eco(EcoHandle::from_file(path));
+        }
+        context
+    }
+
+    /// The Syzygy folders, opened by the first call of `endgame_probe`
+    /// (`--check` reports the folders themselves). With none configured the
+    /// tool answers `not_configured`.
+    fn local_tables(&self) -> Option<TablebaseHandle> {
+        (!self.syzygy_dirs.is_empty()).then(|| TablebaseHandle::from_dirs(self.syzygy_dirs.clone()))
+    }
+
+    /// The Lichess tablebase, only with `--allow-network` (D4730). Nothing
+    /// is asked until a tool calls it.
+    fn online_tables(&self) -> Option<OnlineTables> {
+        self.allow_network.then(OnlineTables::lichess).flatten()
     }
 
     /// The roots of the file sandbox.

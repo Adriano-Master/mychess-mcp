@@ -2083,6 +2083,174 @@ expression: "serde_json::to_string_pretty(&tools).expect(\"json\")"
   },
   {
     "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Probe the endgame tablebases"
+    },
+    "description": "Look an endgame up in the Syzygy tablebases: the theoretical result of the position (win, draw, loss, and the cursed or blessed kinds the 50-move rule creates) and of every legal move, best first. Give the position as a FEN or as moves, as position_describe takes it. dtz is the distance to the next capture or pawn move in half moves, NOT a distance to mate: never call it \"mate in N\". online asks the Lichess tablebase, and only works when the user allowed the network.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "fen": {
+          "default": null,
+          "description": "FEN of the position (X-FEN and Shredder-FEN accepted). Default: the\nstandard start position, which no tablebase covers. `moves` are\nplayed from it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moves": {
+          "default": null,
+          "description": "Moves (SAN or UCI) played from `fen` or from the start position, up\nto 1000.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "online": {
+          "default": null,
+          "description": "Ask the Lichess online tablebase instead of the local files. Only\nworks when the user allowed the network.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "endgame_probe",
+    "outputSchema": {
+      "$defs": {
+        "ProbeMove": {
+          "description": "One legal move of the position.",
+          "properties": {
+            "checkmate": {
+              "description": "The move mates.",
+              "type": "boolean"
+            },
+            "result": {
+              "$ref": "#/$defs/ProbeResult",
+              "description": "Its result, for the side that plays it."
+            },
+            "san": {
+              "description": "The move in SAN.",
+              "type": "string"
+            },
+            "stalemate": {
+              "description": "The move stalemates.",
+              "type": "boolean"
+            },
+            "zeroing": {
+              "description": "The move captures or moves a pawn, which resets the 50-move clock\nand starts a new tablebase.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "san",
+            "result"
+          ],
+          "type": "object"
+        },
+        "ProbeResult": {
+          "description": "The result of a position or of a move.",
+          "properties": {
+            "category": {
+              "description": "`win`, `maybe-win`, `cursed-win`, `draw`, `blessed-loss`,\n`maybe-loss`, `loss` or `unknown`, for the side to move.",
+              "type": "string"
+            },
+            "dtm": {
+              "description": "Half moves to mate, only for the positions the online tablebase\ncarries it for. Syzygy itself has no distance to mate.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "dtz": {
+              "description": "Half moves to the next capture or pawn move with best play, when the\ntables carry it. It is **not** a distance to mate.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "dtz_rounded": {
+              "description": "Whether `dtz` may be one half move off (the Syzygy tables round it).",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "category"
+          ],
+          "type": "object"
+        },
+        "ProbeSource": {
+          "description": "Where the answer came from, as the answer writes it.",
+          "oneOf": [
+            {
+              "const": "local",
+              "description": "Syzygy files on the user's computer.",
+              "type": "string"
+            },
+            {
+              "const": "online",
+              "description": "The Lichess online tablebase.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "complete": {
+          "description": "Whether every legal move came with a result. When it did not, no\nmove is recommended: the best one may be among the missing.",
+          "type": "boolean"
+        },
+        "fen": {
+          "description": "The position that was looked up.",
+          "type": "string"
+        },
+        "moves": {
+          "description": "Every legal move, best for the side to move first.",
+          "items": {
+            "$ref": "#/$defs/ProbeMove"
+          },
+          "type": "array"
+        },
+        "pieces": {
+          "description": "Pieces on the board, kings included.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "result": {
+          "$ref": "#/$defs/ProbeResult",
+          "description": "The result for the side to move."
+        },
+        "source": {
+          "$ref": "#/$defs/ProbeSource",
+          "description": "Where the answer came from."
+        }
+      },
+      "required": [
+        "fen",
+        "pieces",
+        "source",
+        "result",
+        "moves",
+        "complete"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": true,
@@ -3087,6 +3255,125 @@ expression: "serde_json::to_string_pretty(&tools).expect(\"json\")"
         "elapsed_ms",
         "truncated"
       ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Identify the opening of a position"
+    },
+    "description": "Name the opening of a position or of a line, from the ECO file the user configured: the code, the name, the moves of the ECO line and the half move where the line was matched. The line of an entry ends at the position it matches, so deviation is the move with which the given line goes past the book. Give the position as a FEN or as moves, as position_describe takes it; the deepest line of the book that the moves reach wins, transpositions included. A position no entry covers is an answer with no opening, not an error.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "fen": {
+          "default": null,
+          "description": "FEN of the position (X-FEN and Shredder-FEN accepted). Default: the\nstandard start position. `moves` are played from it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "moves": {
+          "default": null,
+          "description": "Moves (SAN or UCI) played from `fen` or from the start position, up\nto 1000. The deepest entry of the book they reach is the answer.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "opening_identify",
+    "outputSchema": {
+      "$defs": {
+        "Deviation": {
+          "description": "Where the given line goes past the line of the book.",
+          "properties": {
+            "ply": {
+              "description": "Half moves up to and including the move that leaves the book.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "san": {
+              "description": "That move, in SAN.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "ply",
+            "san"
+          ],
+          "type": "object"
+        },
+        "IdentifiedOpening": {
+          "description": "What `opening_identify` found.",
+          "properties": {
+            "code": {
+              "description": "The ECO code, with the sub-code of the file when it has one\n(`B22`, `B22b`).",
+              "type": "string"
+            },
+            "line": {
+              "description": "The moves of the entry of the book, in SAN.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "matched_ply": {
+              "description": "The half move of the given line that matched the entry (0 = the\nstarting position).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "name": {
+              "description": "The name of the opening, as the file writes it.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "name",
+            "line",
+            "matched_ply"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "deviation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Deviation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The first move of the given line past the matched position, which no\nentry of the book covers; absent when the line ends there."
+        },
+        "opening": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdentifiedOpening"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The opening; absent when no entry of the book covers the position."
+        }
+      },
       "type": "object"
     }
   },

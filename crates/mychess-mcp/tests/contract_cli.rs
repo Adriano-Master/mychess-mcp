@@ -220,7 +220,7 @@ fn read_only_keeps_the_read_only_tools_and_is_reported_by_check() {
     let mut cmd = command(scratch.path());
     cmd.arg("--home").arg(&home).arg("--read-only");
     let mut s = Session::start(cmd);
-    assert_eq!(s.tool_names().len(), 15, "every tool so far only reads");
+    assert_eq!(s.tool_names().len(), 17, "every tool so far only reads");
     s.finish();
 
     let (code, out, _) = check(
@@ -364,7 +364,7 @@ fn the_server_mode_with_a_config_problem_still_keeps_stdout_json_only() {
         .arg("--syzygy-dir")
         .arg(scratch.path().join("no-syzygy"));
     let mut s = Session::start(cmd);
-    assert_eq!(s.tool_names().len(), 15);
+    assert_eq!(s.tool_names().len(), 17);
     s.send(&json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
         "params": {"name": "moves_validate", "arguments": {"moves": ["e4"]}}}));
     assert_eq!(s.response(6)["result"]["isError"], false);
@@ -438,7 +438,7 @@ fn the_server_with_a_log_file_that_is_a_folder_still_serves_and_warns_on_stderr(
         .arg("--log-file")
         .arg(scratch.path());
     let mut s = Session::start(cmd);
-    assert_eq!(s.tool_names().len(), 15);
+    assert_eq!(s.tool_names().len(), 17);
     s.send(&json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
         "params": {"name": "moves_validate", "arguments": {"moves": ["e4"]}}}));
     assert_eq!(s.response(7)["result"]["isError"], false);

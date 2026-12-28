@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use mychess_core::Position;
 use mychess_tablebase::{
-    CachedOnline, LichessTablebase, LocalTablebase, OnlineProbe, OpenReport, PositionProbe,
-    PositionReport, Source, TablebaseError,
+    BoxFuture, CachedOnline, LichessTablebase, LocalTablebase, OnlineProbe, OpenReport,
+    PositionProbe, PositionReport, Source, TablebaseError,
 };
 
 use crate::effect::Effect;
@@ -24,6 +24,13 @@ impl LocalHandle {
     #[must_use]
     pub fn new(probe: Arc<dyn PositionProbe>) -> LocalHandle {
         LocalHandle(probe)
+    }
+
+    /// The tables as a plain [`PositionProbe`], for a host that takes one
+    /// (the LLM tools).
+    #[must_use]
+    pub fn shared(&self) -> Arc<dyn PositionProbe> {
+        Arc::clone(&self.0)
     }
 
     /// The most pieces the tables cover.
@@ -76,6 +83,14 @@ impl OnlineHandle {
         OnlineHandle(Arc::new(cell))
     }
 
+    /// The source as a plain [`OnlineProbe`], for a host that takes one (the
+    /// LLM tools): the same client and the same cache as the panel, still
+    /// built on the first query.
+    #[must_use]
+    pub fn shared(&self) -> Arc<dyn OnlineProbe> {
+        Arc::new(SharedOnline(self.clone()))
+    }
+
     async fn resolve(&self) -> Option<Arc<dyn OnlineProbe>> {
         if let Some(ready) = self.0.probe.get() {
             return Some(Arc::clone(ready));
@@ -89,6 +104,26 @@ impl OnlineHandle {
         })
         .await
         .unwrap_or(None)
+    }
+}
+
+/// An [`OnlineHandle`] seen as an [`OnlineProbe`].
+#[derive(Debug)]
+struct SharedOnline(OnlineHandle);
+
+impl OnlineProbe for SharedOnline {
+    fn probe<'a>(
+        &'a self,
+        position: &'a Position,
+    ) -> BoxFuture<'a, Result<PositionReport, TablebaseError>> {
+        Box::pin(async move {
+            match self.0.resolve().await {
+                Some(probe) => probe.probe(position).await,
+                None => Err(TablebaseError::Network(
+                    "the online tablebase client could not be built".to_owned(),
+                )),
+            }
+        })
     }
 }
 

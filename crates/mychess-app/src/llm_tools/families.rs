@@ -11,8 +11,9 @@ use super::db::{
     GET_GAME_NAME, INFO_NAME, LIST_NAME as DB_LIST_NAME, PROFILE_NAME, RESULTS_NAME,
     SEARCH_HEADER_NAME, SEARCH_MOVES_NAME, SEARCH_PATTERN_NAME, SEARCH_POSITION_NAME,
 };
+use super::endgame::PROBE_NAME;
 use super::engine::{ANALYZE_NAME, LIST_NAME};
-use super::opening::{EXPLORE_NAME, NOVELTY_NAME};
+use super::opening::{EXPLORE_NAME, IDENTIFY_NAME, NOVELTY_NAME};
 use super::position::{DESCRIBE_NAME, VALIDATE_NAME};
 use crate::online::Family;
 
@@ -46,6 +47,8 @@ pub const FAMILIES: &[(&str, Rule)] = &[
     (PROFILE_NAME, Rule::Free),
     (EXPLORE_NAME, Rule::Always(Family::Openings)),
     (NOVELTY_NAME, Rule::Always(Family::Openings)),
+    (IDENTIFY_NAME, Rule::Always(Family::Openings)),
+    (PROBE_NAME, Rule::Always(Family::Tablebases)),
 ];
 
 /// The family `tool` belongs to for a call with these `arguments`, if any.

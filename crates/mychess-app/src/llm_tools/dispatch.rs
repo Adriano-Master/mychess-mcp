@@ -15,10 +15,12 @@ use super::db::{
     DbSearchHeaderParams, DbSearchMovesParams, DbSearchPatternParams, DbSearchPositionParams,
     GameDetail, PlayerProfile, PlayerProfileParams, ResultsPage, SearchOutcome,
 };
+use super::endgame::{self, EndgameProbeParams, EndgameReport};
 use super::engine::{self, EngineAnalysis, EngineAnalyzeParams, EngineListParams, EngineListing};
 use super::error::{CallError, ErrorCode, ToolError};
 use super::opening::{
-    self, NoveltyAnswer, OpeningExploreParams, OpeningNoveltyParams, OpeningTree,
+    self, NoveltyAnswer, OpeningExploreParams, OpeningIdentification, OpeningIdentifyParams,
+    OpeningNoveltyParams, OpeningTree,
 };
 use super::position::{
     self, MovesValidateParams, MovesValidation, PositionDescribeParams, PositionDescription,
@@ -108,6 +110,14 @@ fn spec_of(name: &str) -> Option<ToolSpec> {
         opening::NOVELTY_NAME => (
             opening::NOVELTY_DESCRIPTION,
             input_schema::<OpeningNoveltyParams>(),
+        ),
+        opening::IDENTIFY_NAME => (
+            opening::IDENTIFY_DESCRIPTION,
+            input_schema::<OpeningIdentifyParams>(),
+        ),
+        endgame::PROBE_NAME => (
+            endgame::PROBE_DESCRIPTION,
+            input_schema::<EndgameProbeParams>(),
         ),
         _ => return None,
     };
@@ -237,6 +247,8 @@ pub fn needs_context(name: &str) -> bool {
             | db::PROFILE_NAME
             | opening::EXPLORE_NAME
             | opening::NOVELTY_NAME
+            | opening::IDENTIFY_NAME
+            | endgame::PROBE_NAME
     )
 }
 
@@ -325,6 +337,18 @@ pub async fn call_async(
             let params: OpeningNoveltyParams = parse_arguments(arguments)?;
             let result = opening::novelty_async(ctx, &params).await?;
             Ok(output_of(&result, NoveltyAnswer::summary)?)
+        }
+        opening::IDENTIFY_NAME => {
+            check_moves_ceiling(arguments)?;
+            let params: OpeningIdentifyParams = parse_arguments(arguments)?;
+            let result = opening::identify_async(ctx, &params).await?;
+            Ok(output_of(&result, OpeningIdentification::summary)?)
+        }
+        endgame::PROBE_NAME => {
+            check_moves_ceiling(arguments)?;
+            let params: EndgameProbeParams = parse_arguments(arguments)?;
+            let result = endgame::probe(ctx, &params).await?;
+            Ok(output_of(&result, EndgameReport::summary)?)
         }
         _ => call(name, arguments),
     }
@@ -421,8 +445,10 @@ mod tests {
                 "moves_validate",
                 "engine_list",
                 "engine_analyze",
+                "opening_identify",
                 "opening_explore",
                 "opening_novelty",
+                "endgame_probe",
                 "db_list",
                 "db_info",
                 "db_search_header",

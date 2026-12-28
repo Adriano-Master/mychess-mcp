@@ -97,6 +97,18 @@ impl AppState {
         self.flow.tablebase.training.is_some()
     }
 
+    /// The tables of the panel, when the folders were opened. The LLM tools
+    /// read these same files instead of opening them again.
+    pub(crate) fn tablebase_local(&self) -> Option<LocalHandle> {
+        self.flow.tablebase.local.clone()
+    }
+
+    /// The online source of the panel, with its cache. Holding it asks
+    /// nothing: the client is built on the first query.
+    pub(crate) fn tablebase_online(&self) -> OnlineHandle {
+        self.flow.tablebase.online.clone()
+    }
+
     /// Uses another online source (tests and embedders; the real client is
     /// built on first use).
     pub fn set_tablebase_online(&mut self, handle: OnlineHandle) {

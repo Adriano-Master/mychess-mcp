@@ -22,7 +22,10 @@ use crate::assistant::{
 use crate::bases::BaseKind;
 use crate::effect::Effect;
 use crate::engines::Hotkey;
-use crate::llm_tools::{AllowedBase, BaseFormat, ErrorCode, ToolError, unique_base_id};
+use crate::llm_tools::{
+    AllowedBase, BaseFormat, EcoHandle, ErrorCode, OnlineTables, TablebaseHandle, ToolError,
+    unique_base_id,
+};
 use crate::prefs::{LanguagePref, PrefChange, PrefsMessage};
 use crate::state::AppState;
 
@@ -759,6 +762,18 @@ impl AppState {
             default_name,
             defaults: self.prefs.analysis.run_defaults(),
             bases: self.assistant_bases(),
+            eco: self.eco_book.clone().map(EcoHandle::ready),
+            // Only the sources the user turned on: the tools are assistance
+            // like the panel, and ask nothing the panel would not ask.
+            tables: self
+                .tablebase_local()
+                .filter(|local| self.prefs.tablebase.local && local.max_pieces() > 0)
+                .map(|local| TablebaseHandle::ready(local.shared())),
+            online_tables: self
+                .prefs
+                .tablebase
+                .online
+                .then(|| OnlineTables::new(self.tablebase_online().shared())),
         }
     }
 

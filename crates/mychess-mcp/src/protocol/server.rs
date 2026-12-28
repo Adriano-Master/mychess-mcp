@@ -8,11 +8,13 @@ use mychess_app::llm_tools::db::{
     DbSearchHeaderParams, DbSearchMovesParams, DbSearchPatternParams, DbSearchPositionParams,
     GameDetail, PlayerProfile, PlayerProfileParams, ResultsPage, SearchOutcome,
 };
+use mychess_app::llm_tools::endgame::{self, EndgameProbeParams, EndgameReport};
 use mychess_app::llm_tools::engine::{
     self, EngineAnalysis, EngineAnalyzeParams, EngineListParams, EngineListing,
 };
 use mychess_app::llm_tools::opening::{
-    self, NoveltyAnswer, OpeningExploreParams, OpeningNoveltyParams, OpeningTree,
+    self, NoveltyAnswer, OpeningExploreParams, OpeningIdentification, OpeningIdentifyParams,
+    OpeningNoveltyParams, OpeningTree,
 };
 use mychess_app::llm_tools::position::{
     self, MovesValidateParams, MovesValidation, PositionDescribeParams, PositionDescription,
@@ -178,6 +180,29 @@ impl MyChessServer {
     }
 
     #[tool(
+        name = "opening_identify",
+        description = opening::IDENTIFY_DESCRIPTION,
+        output_schema = schema_for_output::<OpeningIdentification>(),
+        annotations(
+            title = "Identify the opening of a position",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn opening_identify(
+        &self,
+        Parameters(params): Parameters<OpeningIdentifyParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            opening::identify_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            OpeningIdentification::summary,
+        )
+    }
+
+    #[tool(
         name = "opening_explore",
         description = opening::EXPLORE_DESCRIPTION,
         output_schema = schema_for_output::<OpeningTree>(),
@@ -220,6 +245,32 @@ impl MyChessServer {
                 .await
                 .map_err(CallError::from),
             NoveltyAnswer::summary,
+        )
+    }
+
+    #[tool(
+        name = "endgame_probe",
+        description = endgame::PROBE_DESCRIPTION,
+        output_schema = schema_for_output::<EndgameReport>(),
+        annotations(
+            title = "Probe the endgame tablebases",
+            read_only_hint = true,
+            idempotent_hint = true,
+            // Table 6.2 keeps it closed: an online lookup asks Lichess, but
+            // only with `--allow-network`, and the answer of a tablebase is
+            // a fact that does not change.
+            open_world_hint = false
+        )
+    )]
+    async fn endgame_probe(
+        &self,
+        Parameters(params): Parameters<EndgameProbeParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            endgame::probe(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            EndgameReport::summary,
         )
     }
 

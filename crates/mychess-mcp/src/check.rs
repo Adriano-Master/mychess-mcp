@@ -348,7 +348,7 @@ mod tests {
         );
         assert!(text.contains("home:"), "{text}");
         assert!(
-            text.contains("Tools exposed (2 of 15): position_describe, moves_validate"),
+            text.contains("Tools exposed (2 of 17): position_describe, moves_validate"),
             "{text}"
         );
         assert!(text.contains("Result: OK"));

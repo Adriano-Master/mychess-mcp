@@ -15,7 +15,8 @@ use super::prefs::{AssistantPrefs, AssistantPreset};
 use crate::effect::Effect;
 use crate::engines::{EngineEntry, RunDefaults};
 use crate::llm_tools::{
-    self, AllowedBase, AllowedEngine, CallError, EngineLimits, ErrorCode, ToolContext, ToolError,
+    self, AllowedBase, AllowedEngine, CallError, EcoHandle, EngineLimits, ErrorCode, OnlineTables,
+    TablebaseHandle, ToolContext, ToolError,
 };
 use crate::message::Message;
 use crate::online::TokenStorePref;
@@ -302,6 +303,15 @@ pub struct EngineSetup {
     /// The databases the app has open, the Clipbase included: the database
     /// tools read these and no other (D4707).
     pub bases: Vec<AllowedBase>,
+    /// The ECO book of the app, when one is loaded: `opening_identify` and
+    /// `opening_explore` name the openings with it (D4729).
+    pub eco: Option<EcoHandle>,
+    /// The Syzygy tables of the panel, when the user turned them on: the
+    /// same files, read only once (D4731).
+    pub tables: Option<TablebaseHandle>,
+    /// The online tablebase, only when the user turned it on: the same
+    /// client and cache as the panel (D4730).
+    pub online_tables: Option<OnlineTables>,
 }
 
 impl EngineSetup {
@@ -318,7 +328,7 @@ impl EngineSetup {
         let default = (!self.default_name.trim().is_empty()).then(|| self.default_name.clone());
         let cores = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
         let threads = u32::try_from((cores / 2).clamp(1, 8)).unwrap_or(1);
-        ToolContext::new(
+        let context = ToolContext::new(
             engines,
             default,
             EngineLimits::new(30, threads, 256),
@@ -326,6 +336,11 @@ impl EngineSetup {
         )
         .with_databases(self.bases.clone())
         .with_result_sets(handle.result_sets().clone())
+        .with_tablebase(self.tables.clone(), self.online_tables.clone());
+        match &self.eco {
+            Some(eco) => context.with_eco(eco.clone()),
+            None => context,
+        }
     }
 }
 

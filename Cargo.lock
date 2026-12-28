@@ -3304,6 +3304,7 @@ dependencies = [
  "mychess-core",
  "mychess-db",
  "mychess-engine",
+ "mychess-tablebase",
  "pretty_assertions",
  "rmcp",
  "rstest",
