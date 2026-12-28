@@ -1297,3 +1297,79 @@ async fn without_a_studies_folder_the_tools_are_not_configured() {
     assert_eq!(error.code(), ErrorCode::NotConfigured);
     assert!(error.hint().is_some(), "the error says what to do");
 }
+
+/// Spec M10-1, fatia b: a path is a line of moves, not the number of a node,
+/// so promoting a variation must leave every path of the chapter addressing
+/// the same position — the one that was promoted and the one it displaced.
+#[tokio::test]
+async fn promoting_a_variation_keeps_the_paths_of_both_lines_valid() {
+    let (_dir, ctx, store) = study();
+    with_a_variation(&ctx).await;
+
+    ok(edit(
+        &ctx,
+        json!({
+            "study_id": STUDY,
+            "chapter": 1,
+            "op": "promote_variation",
+            "path": ["e4", "e5"]
+        }),
+    )
+    .await);
+
+    // Both lines still answer to the moves that lead to them.
+    for (path, comment) in [
+        (json!(["e4", "e5", "Nf3"]), "now the main line"),
+        (json!(["e4", "c5", "Nf3"]), "now the variation"),
+    ] {
+        ok(annotate(
+            &ctx,
+            json!({
+                "study_id": STUDY,
+                "chapter": 1,
+                "annotations": [{"path": path, "comment": comment}],
+            }),
+        )
+        .await);
+    }
+    let text = pgn(&store);
+    assert!(
+        text.contains("now the main line") && text.contains("now the variation"),
+        "{text}"
+    );
+}
+
+/// Spec M10-1, fatia b: the GUI or the user may edit the file between two
+/// calls. The next call reads what is on disk, so its revision changes and
+/// the model is told to read the chapter again instead of writing over work
+/// it never saw.
+#[tokio::test]
+async fn a_study_changed_by_another_process_is_read_again_with_a_new_revision() {
+    let (_dir, ctx, store) = study();
+    with_moves(&ctx, "Main", &["e4", "c5"]).await;
+    let before = revision(&store);
+
+    // Somebody else writes the file: a comment the server never put there.
+    let path = store.path_of(STUDY);
+    let text = pgn(&store).replace("1. e4 c5", "1. e4 {written elsewhere} c5");
+    std::fs::write(&path, &text).expect("write");
+
+    let after = revision(&store);
+    assert_ne!(before, after, "the revision did not follow the file");
+    let stale = err(annotate(
+        &ctx,
+        json!({
+            "study_id": STUDY,
+            "chapter": 1,
+            "expected_revision": before,
+            "annotations": [{"path": ["e4"], "comment": "late"}],
+        }),
+    )
+    .await);
+    assert_eq!(stale.code(), ErrorCode::RevisionConflict);
+    assert!(
+        pgn(&store).contains("written elsewhere"),
+        "the other process lost its edit: {}",
+        pgn(&store)
+    );
+}
