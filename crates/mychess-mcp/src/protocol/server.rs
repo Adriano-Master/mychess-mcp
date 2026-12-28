@@ -56,6 +56,23 @@ use crate::config::Config;
 use crate::runtime::guard::Guard;
 use crate::text::INSTRUCTIONS;
 
+/// Awaits a database scan and answers `cancelled` when the client cancels the
+/// request (D4726). Losing the race drops the call, and dropping it trips the
+/// token the scan itself checks (`llm_tools::db::scanning`): without that the
+/// answer would be `cancelled` while the whole index kept being read.
+async fn until_cancelled<T>(
+    context: &RequestContext<RoleServer>,
+    work: impl Future<Output = Result<T, ToolError>>,
+) -> Result<T, CallError> {
+    tokio::select! {
+        result = work => result.map_err(CallError::from),
+        () = context.ct.cancelled() => Err(CallError::from(ToolError::new(
+            ErrorCode::Cancelled,
+            "The request was cancelled; the search was stopped.",
+        ))),
+    }
+}
+
 /// State shared by every call.
 struct Shared {
     guard: Guard,
@@ -434,11 +451,14 @@ impl MyChessServer {
     async fn opening_explore(
         &self,
         Parameters(params): Parameters<OpeningExploreParams>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         respond(
-            opening::explore_async(&self.shared.tools, &params)
-                .await
-                .map_err(CallError::from),
+            until_cancelled(
+                &context,
+                opening::explore_async(&self.shared.tools, &params),
+            )
+            .await,
             OpeningTree::summary,
         )
     }
@@ -457,11 +477,14 @@ impl MyChessServer {
     async fn opening_novelty(
         &self,
         Parameters(params): Parameters<OpeningNoveltyParams>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         respond(
-            opening::novelty_async(&self.shared.tools, &params)
-                .await
-                .map_err(CallError::from),
+            until_cancelled(
+                &context,
+                opening::novelty_async(&self.shared.tools, &params),
+            )
+            .await,
             NoveltyAnswer::summary,
         )
     }
@@ -552,11 +575,14 @@ impl MyChessServer {
     async fn db_search_position(
         &self,
         Parameters(params): Parameters<DbSearchPositionParams>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         respond(
-            db::search_position_async(&self.shared.tools, &params)
-                .await
-                .map_err(CallError::from),
+            until_cancelled(
+                &context,
+                db::search_position_async(&self.shared.tools, &params),
+            )
+            .await,
             SearchOutcome::summary,
         )
     }
@@ -575,11 +601,10 @@ impl MyChessServer {
     async fn db_search_header(
         &self,
         Parameters(params): Parameters<DbSearchHeaderParams>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         respond(
-            db::search_async(&self.shared.tools, &params)
-                .await
-                .map_err(CallError::from),
+            until_cancelled(&context, db::search_async(&self.shared.tools, &params)).await,
             SearchOutcome::summary,
         )
     }
@@ -598,11 +623,14 @@ impl MyChessServer {
     async fn db_search_moves(
         &self,
         Parameters(params): Parameters<DbSearchMovesParams>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         respond(
-            db::search_moves_async(&self.shared.tools, &params)
-                .await
-                .map_err(CallError::from),
+            until_cancelled(
+                &context,
+                db::search_moves_async(&self.shared.tools, &params),
+            )
+            .await,
             SearchOutcome::summary,
         )
     }
@@ -621,11 +649,14 @@ impl MyChessServer {
     async fn db_search_pattern(
         &self,
         Parameters(params): Parameters<DbSearchPatternParams>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         respond(
-            db::search_pattern_async(&self.shared.tools, &params)
-                .await
-                .map_err(CallError::from),
+            until_cancelled(
+                &context,
+                db::search_pattern_async(&self.shared.tools, &params),
+            )
+            .await,
             SearchOutcome::summary,
         )
     }
@@ -690,11 +721,10 @@ impl MyChessServer {
     async fn player_profile(
         &self,
         Parameters(params): Parameters<PlayerProfileParams>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         respond(
-            db::profile_async(&self.shared.tools, &params)
-                .await
-                .map_err(CallError::from),
+            until_cancelled(&context, db::profile_async(&self.shared.tools, &params)).await,
             PlayerProfile::summary,
         )
     }

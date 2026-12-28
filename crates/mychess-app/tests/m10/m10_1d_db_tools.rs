@@ -11,8 +11,8 @@
 use std::path::{Path, PathBuf};
 
 use mychess_app::llm_tools::{
-    AllowedBase, BaseFormat, CallError, EngineLimits, EnginePool, ErrorCode, ToolContext,
-    ToolOutput, call, call_async, unique_base_id,
+    AllowedBase, BaseFormat, CallError, EngineLimits, EnginePool, ErrorCode, ResultSets,
+    ToolContext, ToolOutput, call, call_async, unique_base_id,
 };
 use serde_json::{Value, json};
 
@@ -1791,4 +1791,257 @@ async fn player_together_with_white_or_black_is_refused() {
     )
     .await;
     assert_eq!(one_side["matched"], 1, "{one_side}");
+}
+
+// ------------------------------------------------------- cancelling a scan
+
+/// The code of a failed call of a tool function.
+fn error_code<T: std::fmt::Debug>(
+    result: Result<T, mychess_app::llm_tools::ToolError>,
+) -> ErrorCode {
+    match result {
+        Err(error) => error.code(),
+        Ok(value) => panic!("the call should have been cancelled: {value:?}"),
+    }
+}
+
+/// Spec M10-1, D4726: every scan takes the cancel token of the call, and a
+/// cancelled one is answered `cancelled` — never with the half-built filter
+/// of a scan that stopped, which reads like a complete result.
+#[test]
+fn a_cancelled_token_stops_every_scan_instead_of_answering_half_of_it() {
+    use mychess_app::llm_tools::db;
+    use mychess_db::CancelToken;
+
+    let (_dir, ctx) = rig();
+    let bases = ctx.bases_shared();
+    let sets = ResultSets::new();
+    let live = CancelToken::new();
+    let stopped = CancelToken::new();
+    stopped.cancel();
+
+    let position = serde_json::from_value(json!({
+        "base": "boards", "moves": ["e4", "e5", "Nf3"],
+    }))
+    .expect("arguments");
+    assert!(db::search_position(&bases, &sets, None, &position, &live).is_ok());
+    assert_eq!(
+        error_code(db::search_position(
+            &bases, &sets, None, &position, &stopped
+        )),
+        ErrorCode::Cancelled,
+        "db_search_position"
+    );
+
+    let header =
+        serde_json::from_value(json!({"base": "games", "player": "Alpha"})).expect("arguments");
+    assert!(db::search(&bases, &sets, &header, &live).is_ok());
+    assert_eq!(
+        error_code(db::search(&bases, &sets, &header, &stopped)),
+        ErrorCode::Cancelled,
+        "db_search_header"
+    );
+
+    let moves = serde_json::from_value(json!({"base": "boards", "moves": ["e4", "e5"]}))
+        .expect("arguments");
+    assert!(db::search_moves(&bases, &sets, &moves, &live).is_ok());
+    assert_eq!(
+        error_code(db::search_moves(&bases, &sets, &moves, &stopped)),
+        ErrorCode::Cancelled,
+        "db_search_moves"
+    );
+
+    let pattern =
+        serde_json::from_value(json!({"base": "patterns", "preset": "iqp"})).expect("arguments");
+    assert!(db::search_pattern(&bases, &sets, &pattern, &live).is_ok());
+    assert_eq!(
+        error_code(db::search_pattern(&bases, &sets, &pattern, &stopped)),
+        ErrorCode::Cancelled,
+        "db_search_pattern"
+    );
+
+    let profile =
+        serde_json::from_value(json!({"base": "players", "name": "Nord, Ana"})).expect("arguments");
+    assert!(db::profile(&bases, &profile, &live).is_ok());
+    assert_eq!(
+        error_code(db::profile(&bases, &profile, &stopped)),
+        ErrorCode::Cancelled,
+        "player_profile"
+    );
+
+    let tree = serde_json::from_value(json!({"base": "boards", "moves": ["e4", "e5"]}))
+        .expect("arguments");
+    assert!(mychess_app::llm_tools::opening::explore(&bases, None, None, &tree, &live).is_ok());
+    assert_eq!(
+        error_code(mychess_app::llm_tools::opening::explore(
+            &bases, None, None, &tree, &stopped
+        )),
+        ErrorCode::Cancelled,
+        "opening_explore"
+    );
+
+    let novelty = serde_json::from_value(json!({"base": "transpose", "pgn": "1. e4 e5 2. Nf3 *"}))
+        .expect("arguments");
+    assert!(mychess_app::llm_tools::opening::novelty(&bases, &novelty, &live).is_ok());
+    assert_eq!(
+        error_code(mychess_app::llm_tools::opening::novelty(
+            &bases, &novelty, &stopped
+        )),
+        ErrorCode::Cancelled,
+        "opening_novelty"
+    );
+}
+
+// ------------------------------------------------------- the cache of bases
+
+/// The base of `ctx` with that id.
+fn base_named<'a>(ctx: &'a ToolContext, id: &str) -> &'a AllowedBase {
+    ctx.bases()
+        .iter()
+        .find(|base| base.id() == id)
+        .unwrap_or_else(|| panic!("no base `{id}`"))
+}
+
+/// Gives the idle watch a few turns to run.
+async fn settle() {
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Spec M10-1, D4709: a base nobody reads for 60 s is closed, which gives the
+/// file handle back. Windows refuses to rename or delete a file that is open,
+/// so this is what lets the user move a base while the server runs.
+#[tokio::test(start_paused = true)]
+async fn an_idle_base_is_closed_and_its_file_can_then_be_renamed() {
+    let (dir, ctx) = rig();
+    let base = base_named(&ctx, "games");
+    base.source().expect("open");
+    assert!(base.is_open(), "the base did not open");
+
+    tokio::time::advance(std::time::Duration::from_secs(61)).await;
+    settle().await;
+    assert!(!base.is_open(), "the idle base is still open");
+
+    let from = dir.path().join("games.si4");
+    let to = dir.path().join("moved.si4");
+    std::fs::rename(&from, &to).expect("the file is free");
+    assert!(to.is_file());
+}
+
+/// Spec M10-1, D4709: at most four files are open at a time; opening a fifth
+/// closes the one that went unread longest.
+#[tokio::test(start_paused = true)]
+async fn at_most_four_bases_stay_open_and_the_oldest_one_goes_first() {
+    let (_dir, ctx) = rig();
+    let ids = ["games", "boards", "patterns", "players", "transpose"];
+    for id in ids {
+        base_named(&ctx, id).source().expect("open");
+        // A second apart, so there is an oldest one. Far below the idle time.
+        tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    }
+    let open: Vec<&str> = ids
+        .iter()
+        .filter(|id| base_named(&ctx, id).is_open())
+        .copied()
+        .collect();
+    assert_eq!(open.len(), 4, "{open:?}");
+    assert!(!open.contains(&"games"), "the oldest base is still open");
+    assert!(open.contains(&"transpose"), "the newest base was closed");
+}
+
+/// Spec M10-1, D4709: the GUI or the Scid may write the base while the server
+/// holds it open. A file whose size or date changed is read again, so a search
+/// never answers from an index that is no longer on disk.
+#[tokio::test]
+async fn a_base_whose_file_changed_is_read_again() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("live.pgn");
+    std::fs::write(
+        &path,
+        "[White \"A, A\"]\n[Black \"B, B\"]\n[Result \"*\"]\n\n1. e4 *\n",
+    )
+    .expect("write");
+    let ctx = ToolContext::new(
+        Vec::new(),
+        None,
+        EngineLimits::new(1, 1, 16),
+        EnginePool::new(),
+    )
+    .with_databases(vec![AllowedBase::from_file(
+        "live",
+        "live",
+        BaseFormat::Pgn,
+        "home:Databases/live.pgn",
+        path.clone(),
+    )]);
+    let base = base_named(&ctx, "live");
+    base.source().expect("open");
+    assert_eq!(base.games(), Some(1));
+
+    std::fs::write(
+        &path,
+        "[White \"A, A\"]\n[Black \"B, B\"]\n[Result \"*\"]\n\n1. e4 *\n\n\
+         [White \"C, C\"]\n[Black \"D, D\"]\n[Result \"*\"]\n\n1. d4 *\n",
+    )
+    .expect("rewrite");
+    base.source().expect("reopen");
+    assert_eq!(base.games(), Some(2), "the old index answered");
+}
+
+/// Spec M10-1, D4727 and D4709: a `result_id` names the games of a base as it
+/// was. Once the file changes the numbers mean something else, so narrowing an
+/// old set is refused instead of answering games of the wrong search.
+#[tokio::test]
+async fn a_result_id_expires_when_the_base_changes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("live.pgn");
+    std::fs::write(
+        &path,
+        "[White \"A, A\"]\n[Black \"B, B\"]\n[Result \"*\"]\n\n1. e4 *\n",
+    )
+    .expect("write");
+    let ctx = ToolContext::new(
+        Vec::new(),
+        None,
+        EngineLimits::new(1, 1, 16),
+        EnginePool::new(),
+    )
+    .with_databases(vec![AllowedBase::from_file(
+        "live",
+        "live",
+        BaseFormat::Pgn,
+        "home:Databases/live.pgn",
+        path.clone(),
+    )]);
+
+    let first = ok(
+        &ctx,
+        "db_search_header",
+        json!({"base": "live", "player": "A"}),
+    )
+    .await;
+    let result_id = first["result_id"].as_str().expect("result_id").to_owned();
+    // The same set still narrows while the file is untouched.
+    let again = ok(
+        &ctx,
+        "db_search_header",
+        json!({"base": "live", "player": "A", "within": {"result_id": result_id, "op": "and"}}),
+    )
+    .await;
+    assert_eq!(again["matched"], 1, "{again}");
+
+    std::fs::write(
+        &path,
+        "[White \"A, A\"]\n[Black \"B, B\"]\n[Result \"*\"]\n\n1. e4 *\n\n\
+         [White \"C, C\"]\n[Black \"D, D\"]\n[Result \"*\"]\n\n1. d4 *\n",
+    )
+    .expect("rewrite");
+    let stale = code(
+        &ctx,
+        "db_search_header",
+        json!({"base": "live", "player": "A", "within": {"result_id": result_id, "op": "and"}}),
+    )
+    .await;
+    assert_eq!(stale, ErrorCode::UnknownHandle);
 }

@@ -17,7 +17,7 @@ use mychess_db::tree::{
     TreeState, best_games, search,
 };
 use mychess_db::{
-    BoardMatch, BoardSearch, Filter, FilterOp, GameSource, NoProgress, NoveltyError,
+    BoardMatch, BoardSearch, CancelToken, Filter, FilterOp, GameSource, NoProgress, NoveltyError,
     NoveltyOptions, PlayerStats, find_novelty, search_board,
 };
 use mychess_pgn::read::{ReadOptions, parse_movetext, parse_pgn_text};
@@ -236,6 +236,7 @@ pub fn explore(
     eco: Option<&EcoBook>,
     studies: Option<&StudyStore>,
     params: &OpeningExploreParams,
+    cancel: &CancelToken,
 ) -> Result<OpeningTree, ToolError> {
     let base = super::db::base_of(bases, &params.base)?;
     let moves = params.moves.as_deref().unwrap_or(&[]);
@@ -254,7 +255,6 @@ pub fn explore(
     let mut state = TreeState::default();
     let mut cache = NoCache;
     let mut progress = NoProgress;
-    let cancel = mychess_db::CancelToken::default();
     let result = search(
         &mut *guard,
         &TreeQuery {
@@ -273,7 +273,7 @@ pub fn explore(
         },
         &mut state,
         &mut cache,
-        &cancel,
+        cancel,
         &mut progress,
     )
     .map_err(|error| tree_error(&error))?;
@@ -358,22 +358,16 @@ pub async fn explore_async(
     // `ctx.eco()` reads the ECO file on the first call: it belongs in the
     // blocking task, not on a worker of the runtime.
     let (bases, ctx, params) = (ctx.bases_shared(), ctx.clone(), params.clone());
-    match tokio::task::spawn_blocking(move || {
+    super::db::scanning(move |cancel| {
         explore(
             &bases,
             ctx.eco().as_deref(),
             ctx.studies().as_ref(),
             &params,
+            &cancel,
         )
     })
     .await
-    {
-        Ok(result) => result,
-        Err(error) => {
-            tracing::warn!(%error, "the opening tree crashed");
-            Err(ToolError::new(ErrorCode::Io, "the tool could not be run"))
-        }
-    }
 }
 
 /// Name of `opening_novelty`.
@@ -630,6 +624,7 @@ fn last_known_game<S: GameSource + ?Sized>(
     position: Position,
     current: Option<u32>,
     older_than: Option<u32>,
+    cancel: &CancelToken,
 ) -> Option<GameRow> {
     let total = GameSource::len(&*source);
     let mut filter = Filter::new(total);
@@ -642,8 +637,7 @@ fn last_known_game<S: GameSource + ?Sized>(
         shortcuts: true,
     };
     let mut progress = NoProgress;
-    let cancel = mychess_db::CancelToken::default();
-    search_board(source, &query, &mut filter, &mut progress, &cancel).ok()?;
+    search_board(source, &query, &mut filter, &mut progress, cancel).ok()?;
     let mut best: Option<(u32, u32)> = None;
     for number in filter.iter_games() {
         if current == Some(number) {
@@ -683,6 +677,7 @@ fn last_known_game<S: GameSource + ?Sized>(
 pub fn novelty(
     bases: &[AllowedBase],
     params: &OpeningNoveltyParams,
+    cancel: &CancelToken,
 ) -> Result<NoveltyAnswer, ToolError> {
     let reference = super::db::base_of(bases, &params.base)?;
     let (game, current) = game_of(bases, reference, params)?;
@@ -699,7 +694,6 @@ pub fn novelty(
     let source = reference.source()?;
     let mut guard = source.lock();
     let found = {
-        let cancel = mychess_db::CancelToken::default();
         let mut progress = NoProgress;
         let reference: &mut dyn GameSource = &mut *guard;
         find_novelty(
@@ -711,7 +705,7 @@ pub fn novelty(
             NoveltyOptions {
                 older_only,
                 current_game: current,
-                cancel: &cancel,
+                cancel,
                 progress: &mut progress,
             },
         )
@@ -744,7 +738,7 @@ pub fn novelty(
     // The starting position is reached by every game from it: only a
     // position of the game itself is worth naming.
     let last_known_game = (known > 0)
-        .then(|| last_known_game(&mut *guard, last_position, current, older_than))
+        .then(|| last_known_game(&mut *guard, last_position, current, older_than, cancel))
         .flatten();
     drop(guard);
     Ok(NoveltyAnswer {
@@ -767,13 +761,7 @@ pub async fn novelty_async(
     params: &OpeningNoveltyParams,
 ) -> Result<NoveltyAnswer, ToolError> {
     let (bases, params) = (ctx.bases_shared(), params.clone());
-    match tokio::task::spawn_blocking(move || novelty(&bases, &params)).await {
-        Ok(result) => result,
-        Err(error) => {
-            tracing::warn!(%error, "the novelty search crashed");
-            Err(ToolError::new(ErrorCode::Io, "the tool could not be run"))
-        }
-    }
+    super::db::scanning(move |cancel| novelty(&bases, &params, &cancel)).await
 }
 
 /// Name of `opening_identify`.

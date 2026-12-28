@@ -12,9 +12,12 @@
 //! through it ([`ResultSets`], D4727) or narrow it with `within`.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::time::{Duration, Instant, SystemTime};
+
+use tokio::time::Instant as TokioInstant;
 
 use mychess_core::{Color, Eco, GameResult, PartialDate};
 use mychess_db::pattern::model::{Pattern as TacticPattern, PatternError, Who};
@@ -26,8 +29,8 @@ use mychess_db::report::{
 };
 use mychess_db::si4::{GameFlags, IndexEntry, NameKind, bytes_to_string};
 use mychess_db::{
-    BoardMatch, BoardSearch, CheckTest, EcoRange, EndingPreset, Filter, FilterOp, GameSource,
-    HeaderSearch, MAX_MOVE_TOKENS, MaterialSearch, MinMax, MovesSearch, NoProgress,
+    BoardMatch, BoardSearch, CancelToken, CheckTest, EcoRange, EndingPreset, Filter, FilterOp,
+    GameSource, HeaderSearch, MAX_MOVE_TOKENS, MaterialSearch, MinMax, MovesSearch, NoProgress,
     PatternScanError, PlayerStats, ResultSet, SearchError, SideFilter, complete_max_date,
     complete_min_date, estimate_pattern_cost, material_presets, search_board, search_header,
     search_material as scan_material, search_moves as scan_moves,
@@ -127,6 +130,14 @@ pub const PROFILE_ROWS: usize = 10;
 /// Longest player name an answer carries, in characters (D4732).
 pub const MAX_NAME_CHARS: usize = 100;
 
+/// How many database files stay open at once (D4709). Opening costs an index
+/// read; keeping them open holds a file handle, which on Windows stops the
+/// user from renaming or deleting the base.
+pub const MAX_OPEN_BASES: usize = 4;
+
+/// How long an open database file waits, unused, before it is closed (D4709).
+pub const BASE_IDLE_AFTER: Duration = Duration::from_secs(60);
+
 /// Result sets kept at once (D4727).
 pub const MAX_RESULT_SETS: usize = 16;
 
@@ -167,13 +178,189 @@ impl PartialEq for BaseHandle {
     }
 }
 
+/// Size and last change of the files a database is stored in: the base file
+/// and, for SI4, the two that go with it. A database whose stamp changed was
+/// written by someone else (the GUI, the Scid) and is read again (D4709).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stamp(Vec<(u64, Option<SystemTime>)>);
+
+/// Reads the stamp of `path` and of its companions. A file that cannot be
+/// read gets an entry of its own, so a base that disappears still counts as
+/// a change.
+fn stamp_of(path: &Path) -> Stamp {
+    let mut parts = vec![path.to_path_buf()];
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("si4"))
+    {
+        parts.push(path.with_extension("sn4"));
+        parts.push(path.with_extension("sg4"));
+    }
+    Stamp(
+        parts
+            .iter()
+            .map(|part| match std::fs::metadata(part) {
+                Ok(data) => (data.len(), data.modified().ok()),
+                Err(_) => (u64::MAX, None),
+            })
+            .collect(),
+    )
+}
+
+/// An open database file: the handle, what the files looked like when it was
+/// opened, and when a tool last read it.
+#[derive(Debug)]
+struct OpenFile {
+    source: SharedSource,
+    stamp: Stamp,
+    last_used: TokioInstant,
+}
+
 /// A file that is opened when a tool first reads it.
 #[derive(Debug)]
 struct LazyFile {
     /// The path the host resolved; it never reaches the model.
     path: PathBuf,
     /// The database, once it has been opened.
-    open: Mutex<Option<SharedSource>>,
+    open: Mutex<Option<OpenFile>>,
+    /// The cache that counts the open files and closes the idle ones. The
+    /// host sets the shared one in `ToolContext::with_databases`; a base
+    /// that never entered a context gets one of its own.
+    cache: OnceLock<Arc<BaseCache>>,
+}
+
+impl LazyFile {
+    /// The cache of this file, the shared one when the host set it.
+    fn cache(&self) -> &Arc<BaseCache> {
+        self.cache.get_or_init(|| Arc::new(BaseCache::default()))
+    }
+
+    /// Closes the file when it has been idle for `idle`; answers when it
+    /// should next be looked at, if it is still open.
+    fn close_if_idle(&self, idle: Duration, now: TokioInstant) -> Option<TokioInstant> {
+        let mut guard = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let open = guard.as_ref()?;
+        let due = open.last_used + idle;
+        if due <= now {
+            *guard = None;
+            return None;
+        }
+        Some(due)
+    }
+
+    /// When this file was last read, if it is open.
+    fn last_used(&self) -> Option<TokioInstant> {
+        self.open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|open| open.last_used)
+    }
+
+    /// Closes the file, whatever its age.
+    fn close(&self) {
+        *self.open.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+/// The open database files of one host (D4709): at most [`MAX_OPEN_BASES`]
+/// at a time, each closed after [`BASE_IDLE_AFTER`] without a reader.
+#[derive(Debug)]
+pub(crate) struct BaseCache {
+    /// Every file that has been opened through this cache. A base the host
+    /// dropped leaves a dead entry, cleared on the next pass.
+    files: Mutex<Vec<Weak<LazyFile>>>,
+    /// Whether a task is already watching for idle files.
+    watching: AtomicBool,
+    idle: Duration,
+    max_open: usize,
+}
+
+impl Default for BaseCache {
+    fn default() -> BaseCache {
+        BaseCache::new(BASE_IDLE_AFTER, MAX_OPEN_BASES)
+    }
+}
+
+impl BaseCache {
+    /// A cache with its own idle time and limit of open files.
+    pub(crate) fn new(idle: Duration, max_open: usize) -> BaseCache {
+        BaseCache {
+            files: Mutex::new(Vec::new()),
+            watching: AtomicBool::new(false),
+            idle,
+            max_open: max_open.max(1),
+        }
+    }
+
+    /// Every file still alive, dead entries dropped.
+    fn alive(&self) -> Vec<Arc<LazyFile>> {
+        let mut guard = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.retain(|weak| weak.strong_count() > 0);
+        guard.iter().filter_map(Weak::upgrade).collect()
+    }
+
+    /// Takes note that `file` was just opened: closes the files over the
+    /// limit, oldest first, and starts the watch for idle ones. `file` is
+    /// never closed here, because it is the newest.
+    fn opened(self: &Arc<BaseCache>, file: &Arc<LazyFile>) {
+        {
+            let mut guard = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.retain(|weak| weak.strong_count() > 0);
+            if !guard.iter().any(|weak| {
+                weak.upgrade()
+                    .is_some_and(|other| Arc::ptr_eq(&other, file))
+            }) {
+                guard.push(Arc::downgrade(file));
+            }
+        }
+        let mut open: Vec<(TokioInstant, Arc<LazyFile>)> = self
+            .alive()
+            .into_iter()
+            .filter(|other| !Arc::ptr_eq(other, file))
+            .filter_map(|other| other.last_used().map(|at| (at, other)))
+            .collect();
+        // The newest file is not in the list and holds the last place.
+        if open.len() + 1 > self.max_open {
+            open.sort_by_key(|(at, _)| *at);
+            let over = open.len() + 1 - self.max_open;
+            for (_, other) in open.into_iter().take(over) {
+                other.close();
+            }
+        }
+        self.watch();
+    }
+
+    /// Closes every file idle for long enough; answers when the next one
+    /// falls due, if any is still open.
+    fn sweep(&self) -> Option<TokioInstant> {
+        let now = TokioInstant::now();
+        self.alive()
+            .iter()
+            .filter_map(|file| file.close_if_idle(self.idle, now))
+            .min()
+    }
+
+    /// Starts the task that closes idle files, if none is running. Without a
+    /// runtime (a synchronous caller) nothing is started: the file is then
+    /// closed by the next call that finds it too old.
+    fn watch(self: &Arc<BaseCache>) {
+        if self.watching.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            self.watching.store(false, Ordering::SeqCst);
+            return;
+        };
+        let cache = Arc::clone(self);
+        handle.spawn(async move {
+            while let Some(due) = cache.sweep() {
+                tokio::time::sleep_until(due).await;
+            }
+            cache.watching.store(false, Ordering::SeqCst);
+        });
+    }
 }
 
 /// A database the tools may read, by name. The host resolved the path; the
@@ -226,6 +413,7 @@ impl AllowedBase {
             handle: BaseHandle::File(Arc::new(LazyFile {
                 path: path.into(),
                 open: Mutex::new(None),
+                cache: OnceLock::new(),
             })),
         }
     }
@@ -269,13 +457,50 @@ impl AllowedBase {
             BaseHandle::Open(source) => return Ok(source.clone()),
             BaseHandle::File(file) => file,
         };
+        let stamp = stamp_of(&file.path);
         let mut guard = file.open.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(source) = guard.as_ref() {
-            return Ok(source.clone());
+        if let Some(open) = guard.as_mut() {
+            // Written by someone else since we opened it (the GUI, the Scid):
+            // the handle is stale and the file is read again (D4709).
+            if open.stamp == stamp {
+                open.last_used = TokioInstant::now();
+                return Ok(open.source.clone());
+            }
+            *guard = None;
         }
         let (_, source) = open_read_only(&file.path).map_err(|error| open_error(&error))?;
-        *guard = Some(source.clone());
+        *guard = Some(OpenFile {
+            source: source.clone(),
+            stamp,
+            last_used: TokioInstant::now(),
+        });
+        drop(guard);
+        file.cache().clone().opened(file);
         Ok(source)
+    }
+
+    /// Points this base at the cache the host shares between its bases, so
+    /// the limit of open files of D4709 counts all of them together. Only
+    /// the first call counts, and a base of an already open database has
+    /// nothing to cache.
+    pub(crate) fn attach(&self, cache: &Arc<BaseCache>) {
+        if let BaseHandle::File(file) = &self.handle {
+            drop(file.cache.set(Arc::clone(cache)));
+        }
+    }
+
+    /// Whether the file of this base is open right now. An open database of
+    /// the host always is.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        match &self.handle {
+            BaseHandle::Open(_) => true,
+            BaseHandle::File(file) => file
+                .open
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_some(),
+        }
     }
 
     /// How many games the base holds, when that is known without reading the
@@ -291,7 +516,8 @@ impl AllowedBase {
             .open
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+            .as_ref()
+            .map(|open| open.source.clone());
         match open {
             Some(source) => Some(GameSource::len(&*source.read())),
             None => si4_game_count(&file.path),
@@ -909,6 +1135,19 @@ pub struct DbSearchPositionParams {
 }
 
 /// The tool error of a search that could not run.
+/// `cancelled` when a scan gave back an interrupted report (D4726). Without
+/// this the tool would answer the half-built filter of a stopped scan as if it
+/// were the whole result.
+fn not_interrupted(interrupted: bool) -> Result<(), ToolError> {
+    if interrupted {
+        return Err(ToolError::new(
+            ErrorCode::Cancelled,
+            "the search was cancelled",
+        ));
+    }
+    Ok(())
+}
+
 fn search_error(error: &SearchError) -> ToolError {
     match error {
         SearchError::UnsupportedPosition => ToolError::new(
@@ -966,6 +1205,7 @@ pub fn search_position(
     sets: &ResultSets,
     studies: Option<&StudyStore>,
     params: &DbSearchPositionParams,
+    cancel: &CancelToken,
 ) -> Result<SearchOutcome, ToolError> {
     let base = base_of(bases, &params.base)?;
     let moves = params.moves.as_deref().unwrap_or(&[]);
@@ -989,9 +1229,9 @@ pub fn search_position(
         shortcuts: true,
     };
     let mut progress = NoProgress;
-    let cancel = mychess_db::CancelToken::default();
-    search_board(&mut *guard, &query, &mut filter, &mut progress, &cancel)
+    let report = search_board(&mut *guard, &query, &mut filter, &mut progress, cancel)
         .map_err(|error| search_error(&error))?;
+    not_interrupted(report.interrupted)?;
     Ok(outcome_of(
         &*guard,
         &Answer {
@@ -1110,6 +1350,7 @@ pub fn search_moves(
     bases: &[AllowedBase],
     sets: &ResultSets,
     params: &DbSearchMovesParams,
+    cancel: &CancelToken,
 ) -> Result<SearchOutcome, ToolError> {
     let base = base_of(bases, &params.base)?;
     let words = move_words(&params.moves)?;
@@ -1127,9 +1368,9 @@ pub fn search_moves(
     query.in_variations = params.in_variations.unwrap_or(false);
     query.start_plies = (0, last);
     let mut progress = NoProgress;
-    let cancel = mychess_db::CancelToken::default();
-    scan_moves(&mut *guard, &query, &mut filter, &mut progress, &cancel)
+    let report = scan_moves(&mut *guard, &query, &mut filter, &mut progress, cancel)
         .map_err(|error| search_error(&error))?;
+    not_interrupted(report.interrupted)?;
     Ok(outcome_of(
         &*guard,
         &Answer {
@@ -1494,6 +1735,7 @@ pub fn search_pattern(
     bases: &[AllowedBase],
     sets: &ResultSets,
     params: &DbSearchPatternParams,
+    cancel: &CancelToken,
 ) -> Result<SearchOutcome, ToolError> {
     let base = base_of(bases, &params.base)?;
     let knobs = params.params.unwrap_or_default();
@@ -1505,7 +1747,6 @@ pub fn search_pattern(
     let total = GameSource::len(&*guard);
     let (mut filter, op) = start_filter(sets, &params.base, total, params.within.as_ref())?;
     let mut progress = NoProgress;
-    let cancel = mychess_db::CancelToken::default();
     match plan {
         Plan::Tactic(pattern) => {
             // `And` reads only the games already in the filter, which is how
@@ -1516,13 +1757,13 @@ pub fn search_pattern(
                 total
             };
             check_scan_cost(&pattern, scope)?;
-            scan_pattern(
+            let report = scan_pattern(
                 &mut *guard,
                 &pattern,
                 op,
                 &mut filter,
                 &mut progress,
-                &cancel,
+                cancel,
             )
             .map_err(|error| match error {
                 PatternScanError::Pattern(error) => pattern_error(&error),
@@ -1532,13 +1773,15 @@ pub fn search_pattern(
                     ToolError::new(ErrorCode::Io, "the search could not be run")
                 }
             })?;
+            not_interrupted(report.interrupted)?;
         }
         Plan::Ending(ending) => {
             let mut query = MaterialSearch::default();
             ending.apply(&mut query);
             query.op = op;
-            scan_material(&mut *guard, &query, &mut filter, &mut progress, &cancel)
+            let report = scan_material(&mut *guard, &query, &mut filter, &mut progress, cancel)
                 .map_err(|error| search_error(&error))?;
+            not_interrupted(report.interrupted)?;
         }
     }
     Ok(outcome_of(
@@ -2000,6 +2243,7 @@ pub fn search(
     bases: &[AllowedBase],
     sets: &ResultSets,
     params: &DbSearchHeaderParams,
+    cancel: &CancelToken,
 ) -> Result<SearchOutcome, ToolError> {
     let base = base_of(bases, &params.base)?;
     let mut query = header_query(params)?;
@@ -2011,20 +2255,20 @@ pub fn search(
     query.op = op;
     let stats = PlayerStats::from_database(&*guard);
     let mut progress = NoProgress;
-    let cancel = mychess_db::CancelToken::default();
-    search_header(
+    let report = search_header(
         &mut *guard,
         &query,
         &mut filter,
         &stats,
         None,
         &mut progress,
-        &cancel,
+        cancel,
     )
     .map_err(|error| {
         tracing::warn!(%error, "the header search of a tool failed");
         ToolError::new(ErrorCode::Io, "the search could not be run")
     })?;
+    not_interrupted(report.interrupted)?;
     Ok(outcome_of(
         &*guard,
         &Answer {
@@ -2364,6 +2608,7 @@ fn report_error(error: &ReportError) -> ToolError {
 pub fn profile(
     bases: &[AllowedBase],
     params: &PlayerProfileParams,
+    cancel: &CancelToken,
 ) -> Result<PlayerProfile, ToolError> {
     let base = base_of(bases, &params.base)?;
     let source = base.source()?;
@@ -2384,9 +2629,8 @@ pub fn profile(
         }
     };
 
-    let cancel = mychess_db::CancelToken::default();
     let mut progress = NoProgress;
-    let info = player_info(&*guard, &name, None, None, &cancel, &mut progress)
+    let info = player_info(&*guard, &name, None, None, cancel, &mut progress)
         .map_err(|_| ToolError::new(ErrorCode::Cancelled, "the profile was cancelled"))?;
     let stats = PlayerStats::from_database(&*guard);
     let options = profile_options();
@@ -2409,7 +2653,7 @@ pub fn profile(
             // the date: the answer must not depend on the clock.
             today: PartialDate::UNKNOWN,
         };
-        let report = player_report(&mut *guard, &request, &mut progress, &cancel)
+        let report = player_report(&mut *guard, &request, &mut progress, cancel)
             .map_err(|error| report_error(&error))?;
         openings.extend(report.eco_groups.iter().map(|group| OpeningRecord {
             eco_group: format!("{}-{}", group.first, group.last),
@@ -2486,6 +2730,32 @@ where
     }
 }
 
+/// Cancels its token when it is dropped.
+struct CancelOnDrop(CancelToken);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+/// Runs a scan on a blocking thread, with a cancel token the scan checks
+/// (D4726). The token is tripped when **this future is dropped**: an MCP
+/// client cancels a request by dropping the call, and a `spawn_blocking`
+/// task does not stop on its own — without this the server would answer
+/// `cancelled` while the whole index kept being read.
+pub(super) async fn scanning<T, F>(work: F) -> Result<T, ToolError>
+where
+    T: Send + 'static,
+    F: FnOnce(CancelToken) -> Result<T, ToolError> + Send + 'static,
+{
+    let cancel = CancelToken::default();
+    // Dropped when the answer is ready too, which cancels a token the scan
+    // has already given back: the closure holds the only other clone.
+    let _guard = CancelOnDrop(cancel.clone());
+    blocking(move || work(cancel)).await
+}
+
 /// [`list`] off the async threads: it reads the index header of each base.
 ///
 /// # Errors
@@ -2521,7 +2791,7 @@ pub async fn search_position_async(
         ctx.studies(),
         params.clone(),
     );
-    blocking(move || search_position(&bases, &sets, studies.as_ref(), &params)).await
+    scanning(move |cancel| search_position(&bases, &sets, studies.as_ref(), &params, &cancel)).await
 }
 
 /// [`profile`] off the async threads: it reads the whole base.
@@ -2534,7 +2804,7 @@ pub async fn profile_async(
     params: &PlayerProfileParams,
 ) -> Result<PlayerProfile, ToolError> {
     let (bases, params) = (ctx.bases_shared(), params.clone());
-    blocking(move || profile(&bases, &params)).await
+    scanning(move |cancel| profile(&bases, &params, &cancel)).await
 }
 
 /// [`search_moves`] off the async threads.
@@ -2551,7 +2821,7 @@ pub async fn search_moves_async(
         ctx.result_sets().clone(),
         params.clone(),
     );
-    blocking(move || search_moves(&bases, &sets, &params)).await
+    scanning(move |cancel| search_moves(&bases, &sets, &params, &cancel)).await
 }
 
 /// [`search_pattern`] off the async threads.
@@ -2568,7 +2838,7 @@ pub async fn search_pattern_async(
         ctx.result_sets().clone(),
         params.clone(),
     );
-    blocking(move || search_pattern(&bases, &sets, &params)).await
+    scanning(move |cancel| search_pattern(&bases, &sets, &params, &cancel)).await
 }
 
 /// [`search`] off the async threads.
@@ -2585,7 +2855,7 @@ pub async fn search_async(
         ctx.result_sets().clone(),
         params.clone(),
     );
-    blocking(move || search(&bases, &sets, &params)).await
+    scanning(move |cancel| search(&bases, &sets, &params, &cancel)).await
 }
 
 /// [`results`] off the async threads.
@@ -2621,6 +2891,39 @@ pub async fn get_game_async(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec M10-1, D4726: an MCP client cancels a call by dropping it, and a
+    /// `spawn_blocking` task does not stop on its own. Dropping the call has
+    /// to trip the token the scan reads, or the server answers `cancelled`
+    /// while the whole index keeps being read.
+    #[tokio::test]
+    async fn dropping_a_scan_asks_it_to_stop() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut call = Box::pin(scanning(move |cancel: CancelToken| {
+            tx.send(cancel.clone()).ok();
+            // A long scan. The deadline is only so that a regression fails
+            // the test instead of hanging the whole binary on this thread.
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !cancel.is_cancelled() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(())
+        }));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut call)
+                .await
+                .is_err(),
+            "the scan answered on its own"
+        );
+        drop(call);
+        let token = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the scan started and handed its token over");
+        assert!(
+            token.is_cancelled(),
+            "the dropped call did not stop the scan"
+        );
+    }
 
     #[test]
     fn an_id_is_the_file_stem_folded_to_lowercase() {

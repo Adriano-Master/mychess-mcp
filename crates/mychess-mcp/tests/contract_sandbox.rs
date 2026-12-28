@@ -557,3 +557,56 @@ fn a_dangling_symlink_pointing_outside_is_outside_sandbox_for_read_and_write() {
         "nothing was created"
     );
 }
+
+/// Every `.rs` file under `dir`, recursively.
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// The code that reaches a database, scanned (spec M10-1 section 10, D4710):
+/// the v1 never writes to SI4, because the GUI may have the same base open and
+/// `formatos-binarios.md` allows one writer at a time. A line comment may name
+/// the type (this rule is written down in several of them), so only code
+/// counts.
+#[test]
+fn no_code_the_server_runs_ever_opens_an_si4_writer() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    let mut files = Vec::new();
+    rust_files(
+        &workspace.join("crates").join("mychess-mcp").join("src"),
+        &mut files,
+    );
+    rust_files(
+        &workspace
+            .join("crates")
+            .join("mychess-app")
+            .join("src")
+            .join("llm_tools"),
+        &mut files,
+    );
+    assert!(files.len() > 10, "the scan found almost nothing: {files:?}");
+    let mut found: Vec<String> = Vec::new();
+    for path in &files {
+        let text =
+            fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        for (number, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default();
+            if code.contains("Si4Writer") {
+                found.push(format!("{}:{}", path.display(), number + 1));
+            }
+        }
+    }
+    assert!(found.is_empty(), "SI4 is written somewhere: {found:?}");
+}

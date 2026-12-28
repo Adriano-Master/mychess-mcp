@@ -84,6 +84,14 @@ Antes de usar uma macro ou um tipo, confira na versão do `Cargo.lock`:
   síncrono numa tarefa assíncrona.
 - O `CancellationToken` da requisição vira `mychess_db::CancelToken` nas
   buscas e `stop` na engine. Jobs têm o próprio token (`job_cancel`).
+- Ferramenta que **varre** banco roda por `llm_tools::db::scanning`, que cria o
+  token e o cancela quando a chamada é descartada (um `spawn_blocking` não para
+  sozinho), e o `tools/call` dela passa pelo `until_cancelled` do servidor.
+  Relatório de varredura interrompida vira `cancelled` (`not_interrupted`):
+  nunca responda o filtro pela metade como resultado (D4809).
+- Arquivo de banco é aberto na primeira leitura, relido quando o tamanho ou a
+  data muda, e fechado depois de 60 s ocioso, com no máximo quatro abertos
+  (`BaseCache`, D4709). Nada de guardar a fonte por conta própria.
 
 ## Testes
 - Cliente `rmcp` em processo por `tokio::io::duplex`; engine falsa do

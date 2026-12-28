@@ -823,6 +823,46 @@ mod tests {
         assert_eq!(ids, vec!["gamma", "middle", "alpha"], "{:?}", config.bases);
     }
 
+    /// Spec M10-1 section 6.8: the three extensions, in any case (the file
+    /// systems of Windows and macOS ignore it), and nothing else.
+    #[test]
+    fn the_three_extensions_are_found_whatever_their_case() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let databases = dir.path().join("MyChess").join("Databases");
+        std::fs::create_dir_all(&databases).expect("mkdir");
+        for name in [
+            "alpha.si4",
+            "beta.SI4",
+            "gamma.pgn",
+            "delta.Pgn",
+            "epsilon.pgn.gz",
+            "zeta.PGN.GZ",
+            "notes.txt",
+            ".pgn",
+        ] {
+            std::fs::write(databases.join(name), b"x").expect("write");
+        }
+
+        let cli = parse(&["--home", &dir.path().to_string_lossy()]).expect("parse");
+        let config = Config::resolve(&cli, inputs(Path::new("/nowhere")));
+        let mut ids: Vec<&str> = config.bases.iter().map(|base| base.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(
+            ids,
+            vec!["alpha", "beta", "delta", "epsilon", "gamma", "zeta"],
+            "{:?}",
+            config.bases
+        );
+        let si4: Vec<&str> = config
+            .bases
+            .iter()
+            .filter(|base| base.format == BaseFormat::Si4)
+            .map(|base| base.id.as_str())
+            .collect();
+        assert_eq!(si4.len(), 2, "{si4:?}");
+        assert!(si4.contains(&"alpha") && si4.contains(&"beta"), "{si4:?}");
+    }
+
     #[test]
     fn the_tool_context_names_the_engines_and_applies_the_ceilings() {
         let dir = tempfile::tempdir().expect("tempdir");

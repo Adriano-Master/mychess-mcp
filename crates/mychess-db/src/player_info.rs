@@ -203,6 +203,11 @@ pub fn player_info<D: GameSource + ?Sized>(
     cancel: &CancelToken,
     progress: &mut dyn ProgressSink,
 ) -> Result<PlayerInfo, Cancelled> {
+    // A pass asked to stop before it starts does no work, as `scan_games`
+    // does: the caller may have been cancelled while it waited its turn.
+    if cancel.is_cancelled() {
+        return Err(Cancelled);
+    }
     let names = db.names();
     let Some(id) = find_name_id(names, NameKind::Player, name) else {
         return Ok(empty_info(name));

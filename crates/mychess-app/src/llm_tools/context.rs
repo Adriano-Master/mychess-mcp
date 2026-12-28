@@ -553,6 +553,12 @@ impl ToolContext {
     /// (D4707). Without this the database tools answer `unknown_base`.
     #[must_use]
     pub fn with_databases(mut self, bases: Vec<AllowedBase>) -> ToolContext {
+        // One cache for the whole host, so the four open files of D4709 are
+        // counted across every base and not one by one.
+        let cache = Arc::new(super::db::BaseCache::default());
+        for base in &bases {
+            base.attach(&cache);
+        }
         self.bases = bases.into();
         self
     }
