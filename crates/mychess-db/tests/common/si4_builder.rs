@@ -4,6 +4,7 @@
 #![allow(
     dead_code,
     unreachable_pub,
+    clippy::unwrap_used,
     clippy::missing_panics_doc,
     clippy::cast_possible_truncation
 )]

@@ -18,14 +18,14 @@ use mychess_db::tree::{
 };
 use mychess_db::{CancelToken, Filter, NoProgress};
 
-use crate::base::{B, Fixture, build};
+use crate::m3_3a_support::{B, Fixture, build};
 
 /// A game from space-separated UCI moves, played from the standard start.
 pub fn g(ucis: &str) -> Game {
     let mut game = Game::new();
     let mut at = game.root();
     for u in ucis.split_whitespace() {
-        at = crate::base::play(&mut game, at, u);
+        at = crate::m3_3a_support::play(&mut game, at, u);
     }
     game
 }

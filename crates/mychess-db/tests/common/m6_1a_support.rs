@@ -26,7 +26,7 @@ use mychess_db::{
     OpenOptions, PgnDatabase, SearchReport, search_board, search_material, search_moves,
 };
 
-use crate::base::{Fixture, build};
+use crate::m3_3a_support::{Fixture, build};
 
 /// A game from UCI moves; `( ... )` opens a variation that replaces the last
 /// move: `"e2e4 e7e5 (c7c5 g1f3) g1f3"`.
@@ -54,7 +54,7 @@ fn game_from(mut g: Game, spec: &str) -> Game {
                 (at, prev) = stack.pop().unwrap();
             }
             uci => {
-                let node = crate::base::play(&mut g, at, uci);
+                let node = crate::m3_3a_support::play(&mut g, at, uci);
                 prev = at;
                 at = node;
             }

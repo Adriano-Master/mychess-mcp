@@ -57,9 +57,20 @@ crates/mychess-app/tests/
   `use crate::<area>_common as base;`); dentro de um ajudante que usa outro,
   `pub(crate) use crate::<outro>;`. Declarar o mesmo arquivo com `#[path]` duas
   vezes no mesmo alvo é erro (`clippy::duplicate_mod`).
+- No `mychess-db` os ajudantes são arquivos soltos em `tests/common/`, com a
+  mesma ideia: `#[path = "../common/<x>_support.rs"] mod <x>_support;` na raiz
+  e `use crate::<x>_support as support;` no arquivo de teste. Um ajudante que
+  chamava `crate::base`/`crate::support` (apelido de quem o incluía) usa o nome
+  canônico do módulo.
 - Caminho relativo a arquivo (`include_str!`, `#[path]`) conta a partir da
   pasta do arquivo: dentro de `tests/<marco>/` é um nível mais fundo.
   `env!("CARGO_MANIFEST_DIR")` não muda.
+- *Snapshots* do `insta` guardam o caminho do módulo no nome do arquivo, então
+  mover um teste os renomeia: `tests/snapshots/<arquivo>__<nome>.snap` vira
+  `tests/<marco>/snapshots/<marco>__<arquivo>__<nome>.snap`. Mova os `.snap` à
+  mão e **confira o corpo** contra os `.snap.new` que o `insta` gerar: só o
+  cabeçalho `source:` pode mudar. Nunca aceite os novos com `cargo insta
+  accept` sem isso.
 - Os crates pequenos (até ~25 alvos) continuam com um arquivo por alvo.
 
 ## Convenções

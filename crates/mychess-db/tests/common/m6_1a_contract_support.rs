@@ -15,8 +15,8 @@ use mychess_core::Game;
 use mychess_db::si4::Si4Database;
 use mychess_db::{CancelToken, ProgressSink};
 
-use crate::base::{self, Fixture};
-use crate::support::{db_of, game};
+use crate::m3_3a_support::{self as base, Fixture};
+use crate::m6_1a_support::{db_of, game};
 
 /// `plies` half moves of knights going and coming back (`plies` even leaves
 /// White to move in the standard start position).
