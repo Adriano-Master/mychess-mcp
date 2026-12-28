@@ -3,8 +3,16 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use mychess_app::llm_tools::db::{
+    self, BaseInfo, BaseListing, DbGetGameParams, DbInfoParams, DbListParams, DbResultsParams,
+    DbSearchHeaderParams, DbSearchMovesParams, DbSearchPatternParams, DbSearchPositionParams,
+    GameDetail, PlayerProfile, PlayerProfileParams, ResultsPage, SearchOutcome,
+};
 use mychess_app::llm_tools::engine::{
     self, EngineAnalysis, EngineAnalyzeParams, EngineListParams, EngineListing,
+};
+use mychess_app::llm_tools::opening::{
+    self, NoveltyAnswer, OpeningExploreParams, OpeningNoveltyParams, OpeningTree,
 };
 use mychess_app::llm_tools::position::{
     self, MovesValidateParams, MovesValidation, PositionDescribeParams, PositionDescription,
@@ -28,7 +36,8 @@ use crate::text::INSTRUCTIONS;
 /// State shared by every call.
 struct Shared {
     guard: Guard,
-    /// The engines, ceilings and pool of the engine tools.
+    /// The engines, ceilings and pool of the engine tools, and the databases
+    /// and result sets of the database tools.
     tools: ToolContext,
 }
 
@@ -166,6 +175,259 @@ impl MyChessServer {
             ))),
         };
         respond(outcome, EngineAnalysis::summary)
+    }
+
+    #[tool(
+        name = "opening_explore",
+        description = opening::EXPLORE_DESCRIPTION,
+        output_schema = schema_for_output::<OpeningTree>(),
+        annotations(
+            title = "Explore the opening tree of a database",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn opening_explore(
+        &self,
+        Parameters(params): Parameters<OpeningExploreParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            opening::explore_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            OpeningTree::summary,
+        )
+    }
+
+    #[tool(
+        name = "opening_novelty",
+        description = opening::NOVELTY_DESCRIPTION,
+        output_schema = schema_for_output::<NoveltyAnswer>(),
+        annotations(
+            title = "Find the novelty of a game in a database",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn opening_novelty(
+        &self,
+        Parameters(params): Parameters<OpeningNoveltyParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            opening::novelty_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            NoveltyAnswer::summary,
+        )
+    }
+
+    #[tool(
+        name = "db_list",
+        description = db::LIST_DESCRIPTION,
+        output_schema = schema_for_output::<BaseListing>(),
+        annotations(
+            title = "List the databases",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn db_list(
+        &self,
+        Parameters(_): Parameters<DbListParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::list_async(&self.shared.tools)
+                .await
+                .map_err(CallError::from),
+            BaseListing::summary,
+        )
+    }
+
+    #[tool(
+        name = "db_info",
+        description = db::INFO_DESCRIPTION,
+        output_schema = schema_for_output::<BaseInfo>(),
+        annotations(
+            title = "Describe a database",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn db_info(
+        &self,
+        Parameters(params): Parameters<DbInfoParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::info_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            BaseInfo::summary,
+        )
+    }
+
+    #[tool(
+        name = "db_search_position",
+        description = db::SEARCH_POSITION_DESCRIPTION,
+        output_schema = schema_for_output::<SearchOutcome>(),
+        annotations(
+            title = "Search games by position",
+            read_only_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn db_search_position(
+        &self,
+        Parameters(params): Parameters<DbSearchPositionParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::search_position_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            SearchOutcome::summary,
+        )
+    }
+
+    #[tool(
+        name = "db_search_header",
+        description = db::SEARCH_HEADER_DESCRIPTION,
+        output_schema = schema_for_output::<SearchOutcome>(),
+        annotations(
+            title = "Search games by their headers",
+            read_only_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn db_search_header(
+        &self,
+        Parameters(params): Parameters<DbSearchHeaderParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::search_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            SearchOutcome::summary,
+        )
+    }
+
+    #[tool(
+        name = "db_search_moves",
+        description = db::SEARCH_MOVES_DESCRIPTION,
+        output_schema = schema_for_output::<SearchOutcome>(),
+        annotations(
+            title = "Search games by a sequence of moves",
+            read_only_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn db_search_moves(
+        &self,
+        Parameters(params): Parameters<DbSearchMovesParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::search_moves_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            SearchOutcome::summary,
+        )
+    }
+
+    #[tool(
+        name = "db_search_pattern",
+        description = db::SEARCH_PATTERN_DESCRIPTION,
+        output_schema = schema_for_output::<SearchOutcome>(),
+        annotations(
+            title = "Search games by a ready-made pattern",
+            read_only_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn db_search_pattern(
+        &self,
+        Parameters(params): Parameters<DbSearchPatternParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::search_pattern_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            SearchOutcome::summary,
+        )
+    }
+
+    #[tool(
+        name = "db_results",
+        description = db::RESULTS_DESCRIPTION,
+        output_schema = schema_for_output::<ResultsPage>(),
+        annotations(
+            title = "Page through a search",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn db_results(
+        &self,
+        Parameters(params): Parameters<DbResultsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::results_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            ResultsPage::summary,
+        )
+    }
+
+    #[tool(
+        name = "db_get_game",
+        description = db::GET_GAME_DESCRIPTION,
+        output_schema = schema_for_output::<GameDetail>(),
+        annotations(
+            title = "Read one game",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn db_get_game(
+        &self,
+        Parameters(params): Parameters<DbGetGameParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::get_game_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            GameDetail::summary,
+        )
+    }
+
+    #[tool(
+        name = "player_profile",
+        description = db::PROFILE_DESCRIPTION,
+        output_schema = schema_for_output::<PlayerProfile>(),
+        annotations(
+            title = "Profile a player in a database",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn player_profile(
+        &self,
+        Parameters(params): Parameters<PlayerProfileParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            db::profile_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            PlayerProfile::summary,
+        )
     }
 }
 

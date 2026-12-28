@@ -1009,6 +1009,9 @@ fn f1_with_the_assistant_open_opens_its_section() {
     drop(shell.update(Message::Ui(UiMessage::Action(Action::Help))));
     let place = shell.app.manual().place();
     assert_eq!(place.chapter, 6);
+    // The anchor comes from the manual of the language in use (D4083): the
+    // section is named by position, so its slug differs per language. This
+    // shell reads the pt-BR manual.
     assert_eq!(place.anchor.as_deref(), Some("assistente-de-ia"));
 }
 

@@ -116,8 +116,18 @@ resvg = { version = "0.45.1", default-features = false, features = ["text"] }
 # (Apache-2.0), sem features padrao: `server` + `macros` (+ `transport-io` no binario);
 # `client` so em dev-dependencies, para o cliente em processo dos testes. Fica isolado em
 # `mychess-mcp/src/protocol/`. `schemars` (MIT) gera os esquemas JSON das ferramentas e
-# precisa ser a mesma 1.x que o `rmcp` usa.
-rmcp = { version = "3.8.0", default-features = false }
+# precisa ser a mesma 1.x que o `rmcp` usa. A faixa e `~3.9` (so 3.9.x): o 3.9.0
+# corrige o RUSTSEC-2026-0462 (leitura sem limite do corpo das respostas HTTP, que
+# so afeta os transportes de cliente que nao habilitamos) e mantem a versao do
+# protocolo que a ADR 0020 fixa.
+#
+# ATENCAO: o `rmcp` declara `rmcp-macros = "3.9.0"`, faixa que aceita qualquer
+# 3.x posterior. O `rmcp-macros` 3.17 gera chamada a
+# `rmcp::handler::server::common::reject_cursor`, que nao existe no `rmcp` 3.9:
+# a compilacao do `mychess-mcp` quebra no `#[tool_handler]`. O `Cargo.lock` fixa
+# o `rmcp-macros` em 3.9.0; nao o atualize sozinho (`cargo update -p rmcp-macros
+# --precise 3.9.0` desfaz o estrago). Ao subir o `rmcp`, suba os dois juntos.
+rmcp = { version = "~3.9", default-features = false }
 schemars = "1.2.3"
 
 # Linha de comando

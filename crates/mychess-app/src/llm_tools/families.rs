@@ -7,7 +7,12 @@
 
 use serde_json::{Map, Value};
 
+use super::db::{
+    GET_GAME_NAME, INFO_NAME, LIST_NAME as DB_LIST_NAME, PROFILE_NAME, RESULTS_NAME,
+    SEARCH_HEADER_NAME, SEARCH_MOVES_NAME, SEARCH_PATTERN_NAME, SEARCH_POSITION_NAME,
+};
 use super::engine::{ANALYZE_NAME, LIST_NAME};
+use super::opening::{EXPLORE_NAME, NOVELTY_NAME};
 use super::position::{DESCRIBE_NAME, VALIDATE_NAME};
 use crate::online::Family;
 
@@ -30,6 +35,17 @@ pub const FAMILIES: &[(&str, Rule)] = &[
     (VALIDATE_NAME, Rule::Free),
     (LIST_NAME, Rule::Free),
     (ANALYZE_NAME, Rule::Always(Family::Engines)),
+    (DB_LIST_NAME, Rule::Free),
+    (INFO_NAME, Rule::Free),
+    (SEARCH_HEADER_NAME, Rule::Free),
+    (SEARCH_POSITION_NAME, Rule::Always(Family::Openings)),
+    (SEARCH_MOVES_NAME, Rule::Always(Family::Openings)),
+    (SEARCH_PATTERN_NAME, Rule::Free),
+    (RESULTS_NAME, Rule::Free),
+    (GET_GAME_NAME, Rule::Free),
+    (PROFILE_NAME, Rule::Free),
+    (EXPLORE_NAME, Rule::Always(Family::Openings)),
+    (NOVELTY_NAME, Rule::Always(Family::Openings)),
 ];
 
 /// The family `tool` belongs to for a call with these `arguments`, if any.

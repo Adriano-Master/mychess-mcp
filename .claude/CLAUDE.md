@@ -50,6 +50,34 @@ O toolchain está fixado em `rust-toolchain.toml` (1.99.0, edition 2024). Um hoo
 roda o `rustfmt` após cada edição de arquivo `.rs` e devolve erros de sintaxe
 na hora.
 
+### Build dentro do Flatpak do VS Code (armadilha, 2026-12-26)
+Quando o editor roda como Flatpak (`com.visualstudio.code`, runtime
+`org.freedesktop.Sdk`), o shell das sessões fica no sandbox, com uma **glibc mais
+nova que a do sistema** (2.44 contra 2.39 do Ubuntu do dono). O `mychess` linkado
+ali não roda no host:
+
+```
+./mychess: /lib/x86_64-linux-gnu/libm.so.6: version `GLIBC_2.43' not found
+```
+
+São 9 funções de `libm` (`acosf`, `acoshf`, `asinf`, `atan2f`, `coshf`, `sinhf`,
+`log10f`, `cosh`, `sinh`), cujas versões novas só a GUI alcança — o
+`mychess-cli` (2.34) e o `mychess-mcp` (2.39) rodam normalmente. **O perfil não
+muda nada**: debug e release exigem os mesmos símbolos; o que decide é o
+ambiente do link. Os pacotes em `dist/` e os do CI (`ubuntu-latest`, glibc 2.39)
+estão corretos.
+
+Para gerar um binário que rode no host, compile **fora** do sandbox, num
+terminal do sistema, e com `target/` separado para não misturar artefatos:
+
+```sh
+cd ~/Documentos/MyChess/mychess-mcp
+CARGO_TARGET_DIR=target-host cargo build -p mychess-gui
+```
+
+Dentro do sandbox, `cargo check`, `clippy`, `test` e `doc` valem normalmente: o
+problema é só executar o binário da GUI no host.
+
 ## Agentes e fluxo de trabalho
 Agentes em `.claude/agents/`, todos com Sonnet 5.5 e esforço médio:
 - **implementador**: código de produção a partir de uma especificação.

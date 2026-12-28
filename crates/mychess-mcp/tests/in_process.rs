@@ -99,9 +99,20 @@ async fn discover_gives_instructions_and_the_tool_list() {
     assert_eq!(
         names,
         [
+            "db_get_game",
+            "db_info",
+            "db_list",
+            "db_results",
+            "db_search_header",
+            "db_search_moves",
+            "db_search_pattern",
+            "db_search_position",
             "engine_analyze",
             "engine_list",
             "moves_validate",
+            "opening_explore",
+            "opening_novelty",
+            "player_profile",
             "position_describe"
         ]
     );
@@ -110,10 +121,18 @@ async fn discover_gives_instructions_and_the_tool_list() {
         assert!(description.chars().count() <= 600, "{}", tool.name);
         let annotations = tool.annotations.as_ref().expect("annotations");
         assert_eq!(annotations.read_only_hint, Some(true), "{}", tool.name);
-        // `engine_analyze` is read-only but not idempotent (table 6.2).
+        // Table 6.2 marks `engine_analyze` and the searches of a base RO
+        // only: one searches, the others store a new result set every time.
+        let not_idempotent = [
+            "engine_analyze",
+            "db_search_header",
+            "db_search_position",
+            "db_search_moves",
+            "db_search_pattern",
+        ];
         assert_eq!(
             annotations.idempotent_hint,
-            Some(tool.name != "engine_analyze"),
+            Some(!not_idempotent.contains(&tool.name.as_ref())),
             "{}",
             tool.name
         );
@@ -338,9 +357,21 @@ async fn toolsets_and_read_only_filter_the_list_and_the_calls() {
     assert_eq!(client.list_all_tools().await.expect("list").len(), 2);
     client.cancel().await.expect("cancel");
 
-    let other_group = Config {
+    let db_group = Config {
         exposure: Exposure {
             toolsets: vec![Group::Db],
+            read_only: false,
+        },
+        ..Config::default()
+    };
+    let client = connect(&db_group, true).await;
+    assert_eq!(client.list_all_tools().await.expect("list").len(), 9);
+    client.cancel().await.expect("cancel");
+
+    // A group whose tools are not written yet serves nothing at all.
+    let other_group = Config {
+        exposure: Exposure {
+            toolsets: vec![Group::Study],
             read_only: false,
         },
         ..Config::default()
@@ -356,7 +387,7 @@ async fn toolsets_and_read_only_filter_the_list_and_the_calls() {
     assert!(error.is_err(), "a hidden tool cannot be called: {error:?}");
     client.cancel().await.expect("cancel");
 
-    // `--read-only` hides only the tools that write; both ours are read-only.
+    // `--read-only` hides only the tools that write; every tool so far reads.
     let read_only = Config {
         exposure: Exposure {
             toolsets: vec![],
@@ -365,7 +396,7 @@ async fn toolsets_and_read_only_filter_the_list_and_the_calls() {
         ..Config::default()
     };
     let client = connect(&read_only, true).await;
-    assert_eq!(client.list_all_tools().await.expect("list").len(), 4);
+    assert_eq!(client.list_all_tools().await.expect("list").len(), 15);
     client.cancel().await.expect("cancel");
 }
 

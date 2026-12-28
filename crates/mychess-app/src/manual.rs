@@ -20,8 +20,8 @@ mod prefs;
 
 pub use index::{Heading, ManualIndex, SearchHit, SharedIndex};
 pub use link::{
-    HelpContext, LAYOUTS_SECTION, LinkTarget, help_place, help_section, help_target, resolve_link,
-    slug,
+    ASSISTANT_SECTION, HelpContext, LAYOUTS_SECTION, LinkTarget, help_place, help_section,
+    help_target, resolve_link, slug,
 };
 pub use message::{ManualMessage, ManualNotice};
 pub use prefs::{DEFAULT_TEXT_SCALE, MAX_TEXT_SCALE, ManualPrefs};

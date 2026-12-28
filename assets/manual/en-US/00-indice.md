@@ -21,7 +21,7 @@ A few things to keep in mind while reading:
 3. [Databases](03-bancos-de-dados.md): opening and importing databases and PGN, the game list, the filter, the columns, bookmarks, export and copying between databases.
 4. [Searches](04-buscas.md): finding games by position, by material, by a sequence of moves, by tactics and patterns, and saving searches.
 5. [Openings](05-aberturas.md): the opening tree, Polyglot books, ECO and the masks.
-6. [Engines and analysis](06-engines-e-analise.md): registering engines, analyzing, annotating games, the game report and the tablebases.
+6. [Engines and analysis](06-engines-e-analise.md): registering engines, analyzing, annotating games, the game report, the tablebases and the AI assistant.
 7. [Playing](07-jogar.md): playing the computer, tournaments between engines, Lichess, FICS, electronic boards and sounds.
 8. [Training](08-treinar.md): tactics training, calculation of variations, the opening trainer and endgame training.
 9. [Players and tournaments](09-jogadores-e-torneios.md): the finders, player information, name correction, the crosstable, statistics and the piece tracker.

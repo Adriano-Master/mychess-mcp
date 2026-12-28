@@ -36,6 +36,7 @@ app-notice-host-effect-not-handled = El programa no ha podido llevar a cabo esa 
 setup-chess960-unsupported = Todavía no se pueden componer a mano posiciones de Chess960
 prefs-issue-invalid-value = Valor no válido de { $key } en las preferencias; se ha usado el predeterminado
 prefs-issue-clamped = El valor de { $key } en las preferencias estaba fuera de rango y se ha ajustado
+prefs-issue-migrated = El valor de { $key } en las preferencias se ha actualizado al formato actual
 prefs-issue-newer-version = Las preferencias son de una versión más reciente ({ $found })
 prefs-issue-unreadable = No se ha podido leer el archivo de preferencias; se usan los valores predeterminados
 prefs-issue-save-failed = No se han podido guardar las preferencias

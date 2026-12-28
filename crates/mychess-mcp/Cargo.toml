@@ -32,6 +32,9 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "
 [dev-dependencies]
 # The scripted in-memory engine for the engine tool tests.
 mychess-engine = { workspace = true, features = ["testing"] }
+# Writes the SI4 fixtures of the database tool tests (tests only; the server
+# itself reaches the databases through `mychess-app`).
+mychess-db.workspace = true
 rmcp = { workspace = true, features = ["client"] }
 tempfile.workspace = true
 pretty_assertions.workspace = true

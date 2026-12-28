@@ -10,7 +10,7 @@ use mychess_app::start::LayoutMode;
 
 use crate::config::{Config, EngineSource};
 use crate::sandbox::RootInfo;
-use mychess_app::llm_tools::{CATALOG, Group};
+use mychess_app::llm_tools::{BaseFormat, CATALOG, Group};
 
 /// Most database entries listed.
 const MAX_LISTED_FILES: usize = 50;
@@ -80,14 +80,30 @@ fn folders(out: &mut String, config: &Config, problems: &mut Vec<String>) {
     }
 }
 
-/// The databases and books found.
+/// The databases and books found. The databases are the ones the tools
+/// offer, with the id the model names and the path as it sees it.
 fn files(out: &mut String, config: &Config) {
     let _ = writeln!(out, "Databases:");
-    if let Some(root) = &config.root {
-        list_files(out, &root.join("Databases"), &["si4", "pgn", "pgn.gz"]);
+    if config.bases.is_empty() {
+        let _ = writeln!(out, "  (none in MyChess/Databases or the extra read roots)");
     }
-    for dir in &config.allow_dirs {
-        list_files(out, dir, &["si4", "pgn", "pgn.gz"]);
+    for base in config.bases.iter().take(MAX_LISTED_FILES) {
+        let kind = match base.format {
+            BaseFormat::Si4 => "si4",
+            BaseFormat::Pgn => "pgn",
+            BaseFormat::Clipbase => "clipbase",
+            // `BaseFormat` is non-exhaustive: a kind added later is named
+            // after its serialisation, not left out of the report.
+            _ => "other",
+        };
+        let _ = writeln!(out, "  {} [{kind}] {}", base.id, base.display);
+    }
+    if config.bases.len() > MAX_LISTED_FILES {
+        let _ = writeln!(
+            out,
+            "  ... and {} more",
+            config.bases.len() - MAX_LISTED_FILES
+        );
     }
     let _ = writeln!(out, "Books:");
     if let Some(root) = &config.root {
@@ -324,13 +340,15 @@ mod tests {
         std::fs::write(databases.join("notes.txt"), b"x").expect("write");
         let (text, ok) = report(&config_for(dir.path(), &["--toolsets", "position"]));
         assert!(ok, "{text}");
+        // The id the model names, the kind and the path with its root alias;
+        // the file is not opened to say that much.
         assert!(
-            text.contains("twic.SI4") && !text.contains("notes.txt"),
+            text.contains("twic [si4] home:Databases/twic.SI4") && !text.contains("notes.txt"),
             "{text}"
         );
         assert!(text.contains("home:"), "{text}");
         assert!(
-            text.contains("Tools exposed (2 of 4): position_describe, moves_validate"),
+            text.contains("Tools exposed (2 of 15): position_describe, moves_validate"),
             "{text}"
         );
         assert!(text.contains("Result: OK"));

@@ -147,7 +147,7 @@ fn stdout_carries_only_json_rpc() {
 
     server.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
     let list = server.response(2);
-    assert_eq!(list["result"]["tools"].as_array().expect("tools").len(), 4);
+    assert_eq!(list["result"]["tools"].as_array().expect("tools").len(), 15);
 
     server.send(&json!({
         "jsonrpc": "2.0", "id": 3, "method": "tools/call",

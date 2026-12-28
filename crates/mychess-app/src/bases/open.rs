@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mychess_db::si4::Si4Database;
+use mychess_db::si4::{HEADER_LEN, Header, Si4Database};
 use mychess_db::{CancelToken, OpenOptions, PgnDatabase};
 
 use super::error::BaseError;
@@ -185,6 +185,65 @@ fn identity_path(path: &Path, kind: FileKind) -> PathBuf {
         }
     }
     canonical_or_absolute(path)
+}
+
+/// Opens `path` read-only, outside the slots, and gives the kind and the
+/// database. The database tools of a model open a file the host found this
+/// way, on the first call that reads it (D4707); nothing is reported and
+/// nothing can cancel the read.
+///
+/// Blocking: reads the whole file for PGN.
+///
+/// # Errors
+///
+/// See [`BaseError`].
+pub(crate) fn open_read_only(path: &Path) -> Result<(BaseKind, SharedSource), BaseError> {
+    match file_kind(path) {
+        FileKind::Si3 => Err(BaseError::Si3NeedsUpgrade),
+        FileKind::Si4 => {
+            let db = Si4Database::open(path).map_err(|e| BaseError::from_si4(&e))?;
+            Ok((
+                BaseKind::Si4,
+                SharedSource::new(BaseSource::Si4(Box::new(db))),
+            ))
+        }
+        FileKind::Pgn => {
+            let mut sink = |_done: u64, _total: u64| {};
+            let (db, _) = PgnDatabase::open(
+                path,
+                &OpenOptions::default(),
+                &mut sink,
+                &CancelToken::new(),
+            )
+            .map_err(|e| BaseError::from_pgn(&e))?;
+            if mychess_db::GameSource::is_empty(&db) {
+                return Err(BaseError::NoGames);
+            }
+            Ok((
+                BaseKind::Pgn,
+                SharedSource::new(BaseSource::Pgn(Box::new(db))),
+            ))
+        }
+    }
+}
+
+/// How many games the SI4 database at `path` holds, read from the index
+/// header alone: the index, the names and the games are not read (the
+/// database tools list bases without opening them, D4707).
+///
+/// `None` when `path` is not an `.si4` file or its header cannot be read.
+#[must_use]
+pub(crate) fn si4_game_count(path: &Path) -> Option<u32> {
+    use std::io::Read as _;
+
+    if file_kind(path) != FileKind::Si4 {
+        return None;
+    }
+    let mut bytes = vec![0u8; HEADER_LEN];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .ok()?;
+    Header::parse(&bytes).ok().map(|header| header.num_games())
 }
 
 /// Opens `path`, unless it is one of the files in `open` (canonical paths

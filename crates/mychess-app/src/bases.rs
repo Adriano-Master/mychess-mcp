@@ -15,7 +15,9 @@
 //! - `source`: [`BaseSource`], [`SharedSource`], [`BaseKind`];
 //! - `clipbase`: the in-memory database ([`Clipbase`]);
 //! - `open`: the blocking open of a file (run by `perform`), with
-//!   [`OpenControl`] for progress and cancellation;
+//!   [`OpenControl`] for progress and cancellation, plus `open_read_only`
+//!   and `si4_game_count` for the database tools of a model, which read a
+//!   file outside the slots;
 //! - `rows`: [`GameRow`] and [`list_page`], the contract for the list of the
 //!   front-end;
 //! - `message`: [`BasesMessage`] and [`BasesNotice`];
@@ -72,8 +74,8 @@ pub use list_message::{
     ListJobKind, ListMessage, PickMode, Reloaded, SearchKind, SearchOutcome, SearchSpec,
 };
 pub use message::{BasesMessage, BasesNotice};
-pub(crate) use open::open_base;
 pub use open::{FileStamp, OpenControl, OpenOutcome, OpenedBase};
+pub(crate) use open::{open_base, open_read_only, si4_game_count};
 pub use rows::{GameRow, list_page, rows_of};
 pub use source::{BaseKind, BaseSource, SharedSource};
 pub(crate) use view_order::ViewOrder;

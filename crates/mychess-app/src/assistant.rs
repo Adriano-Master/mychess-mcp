@@ -120,6 +120,7 @@ mod tests {
         let common = a.len() - "pt-BR.".len();
         assert_eq!(a[..common], b[..common]);
         assert!(SYSTEM_PROMPT.contains("game_current") && SYSTEM_PROMPT.contains("Untrusted text"));
+        assert!(SYSTEM_PROMPT.contains("db_list") && SYSTEM_PROMPT.contains("base_id"));
     }
 
     #[test]
@@ -132,6 +133,17 @@ mod tests {
                 "moves_validate",
                 "engine_list",
                 "engine_analyze",
+                "opening_explore",
+                "opening_novelty",
+                "db_list",
+                "db_info",
+                "db_search_header",
+                "db_search_position",
+                "db_search_moves",
+                "db_search_pattern",
+                "db_results",
+                "db_get_game",
+                "player_profile",
                 "game_current",
                 "game_add_moves",
                 "game_annotate",

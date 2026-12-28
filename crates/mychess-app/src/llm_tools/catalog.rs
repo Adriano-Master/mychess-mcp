@@ -4,7 +4,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use super::{engine, position};
+use super::{db, engine, opening, position};
 
 /// Longest text summary of a result, in bytes (D4733).
 pub const MAX_SUMMARY_BYTES: usize = 2048;
@@ -115,6 +115,61 @@ pub const CATALOG: &[ToolInfo] = &[
         group: Group::Engine,
         writes: false,
     },
+    ToolInfo {
+        name: opening::EXPLORE_NAME,
+        group: Group::Opening,
+        writes: false,
+    },
+    ToolInfo {
+        name: opening::NOVELTY_NAME,
+        group: Group::Opening,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::LIST_NAME,
+        group: Group::Db,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::INFO_NAME,
+        group: Group::Db,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::SEARCH_HEADER_NAME,
+        group: Group::Db,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::SEARCH_POSITION_NAME,
+        group: Group::Db,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::SEARCH_MOVES_NAME,
+        group: Group::Db,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::SEARCH_PATTERN_NAME,
+        group: Group::Db,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::RESULTS_NAME,
+        group: Group::Db,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::GET_GAME_NAME,
+        group: Group::Db,
+        writes: false,
+    },
+    ToolInfo {
+        name: db::PROFILE_NAME,
+        group: Group::Db,
+        writes: false,
+    },
 ];
 
 /// Which tools `tools/list` shows and `tools/call` accepts (D4736).
@@ -199,11 +254,41 @@ mod tests {
                 "position_describe",
                 "moves_validate",
                 "engine_list",
-                "engine_analyze"
+                "engine_analyze",
+                "opening_explore",
+                "opening_novelty",
+                "db_list",
+                "db_info",
+                "db_search_header",
+                "db_search_position",
+                "db_search_moves",
+                "db_search_pattern",
+                "db_results",
+                "db_get_game",
+                "player_profile"
             ]
         );
-        let none = Exposure {
+        let db = Exposure {
             toolsets: vec![Group::Db],
+            read_only: false,
+        };
+        assert_eq!(
+            db.names(),
+            vec![
+                "db_list",
+                "db_info",
+                "db_search_header",
+                "db_search_position",
+                "db_search_moves",
+                "db_search_pattern",
+                "db_results",
+                "db_get_game",
+                "player_profile"
+            ]
+        );
+        // A group whose tools are not written yet shows nothing.
+        let none = Exposure {
+            toolsets: vec![Group::Study],
             read_only: false,
         };
         assert_eq!(none.names(), Vec::<&str>::new());

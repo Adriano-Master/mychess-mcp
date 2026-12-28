@@ -18,7 +18,7 @@ use tokio::task::AbortHandle;
 
 use super::error::AssistantError;
 use super::prefs::AssistantPreset;
-use crate::llm_tools::EnginePool;
+use crate::llm_tools::{EnginePool, ResultSets};
 use crate::online::TokenStorePref;
 
 /// An API key typed by the user. `Debug` and `Display` hide the value and
@@ -86,6 +86,11 @@ struct Inner {
     /// The engines of the engine tools (D5008); they end when the last clone
     /// of the handle is dropped.
     pool: EnginePool,
+    /// The stored searches of the database tools (D4727). The context is
+    /// built once per batch of tool calls, so the store lives here instead:
+    /// a `result_id` has to survive until the next turn, which is how
+    /// `db_results` and `within` are meant to be used.
+    result_sets: ResultSets,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -161,6 +166,13 @@ impl AssistantHandle {
         &self.0.pool
     }
 
+    /// The stored searches of the database tools, shared by every batch of
+    /// tool calls of this handle.
+    #[must_use]
+    pub fn result_sets(&self) -> &ResultSets {
+        &self.0.result_sets
+    }
+
     fn build(
         keyring: Arc<dyn TokenStore>,
         file: FileSource,
@@ -176,6 +188,7 @@ impl AssistantHandle {
             live: AtomicU64::new(0),
             task: Mutex::new(None),
             pool,
+            result_sets: ResultSets::new(),
         }))
     }
 

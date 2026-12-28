@@ -15,7 +15,7 @@ use super::prefs::{AssistantPrefs, AssistantPreset};
 use crate::effect::Effect;
 use crate::engines::{EngineEntry, RunDefaults};
 use crate::llm_tools::{
-    self, AllowedEngine, CallError, EngineLimits, ErrorCode, ToolContext, ToolError,
+    self, AllowedBase, AllowedEngine, CallError, EngineLimits, ErrorCode, ToolContext, ToolError,
 };
 use crate::message::Message;
 use crate::online::TokenStorePref;
@@ -287,9 +287,10 @@ impl fmt::Debug for ChatJob {
     }
 }
 
-/// The engines the engine tools may use in one batch of calls (D5008): the
-/// engine list of the app, which one to use when the model names none, and the
-/// settings every run starts with. The context is built from it in `perform`.
+/// What the tools that need a context may use in one batch of calls (D5008):
+/// the engine list of the app, which engine to use when the model names none,
+/// the settings every run starts with, and the databases the app has open.
+/// The context is built from it in `perform`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineSetup {
     /// The engines of the app.
@@ -298,12 +299,15 @@ pub struct EngineSetup {
     pub default_name: String,
     /// Priority, log size and `info` interval of the runs.
     pub defaults: RunDefaults,
+    /// The databases the app has open, the Clipbase included: the database
+    /// tools read these and no other (D4707).
+    pub bases: Vec<AllowedBase>,
 }
 
 impl EngineSetup {
-    /// The context of the tools, over the pool of `handle`. The longest
-    /// search is 30 s (D5002) and `Threads`/`Hash` are limited to half the
-    /// cores (at most 8) and 256 MiB.
+    /// The context of the tools, over the pool, the stored searches of
+    /// `handle` and the open databases. The longest search is 30 s (D5002) and `Threads`/`Hash`
+    /// are limited to half the cores (at most 8) and 256 MiB.
     #[must_use]
     pub fn context(&self, handle: &AssistantHandle) -> ToolContext {
         let engines = self
@@ -320,6 +324,8 @@ impl EngineSetup {
             EngineLimits::new(30, threads, 256),
             handle.engine_pool().clone(),
         )
+        .with_databases(self.bases.clone())
+        .with_result_sets(handle.result_sets().clone())
     }
 }
 
@@ -569,11 +575,7 @@ async fn run_tools(
         let mut reports = Vec::with_capacity(jobs.len());
         for job in jobs {
             let index = job.index;
-            let is_engine = matches!(
-                job.name.as_str(),
-                llm_tools::engine::LIST_NAME | llm_tools::engine::ANALYZE_NAME
-            );
-            let report = if is_engine {
+            let report = if llm_tools::needs_context(&job.name) {
                 if ctx.is_none() {
                     let (setup, owner) = (setup.clone(), owner.clone());
                     ctx = tokio::task::spawn_blocking(move || setup.context(&owner))

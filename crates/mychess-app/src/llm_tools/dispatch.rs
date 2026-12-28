@@ -10,8 +10,16 @@ use serde_json::Value;
 
 use super::catalog::{CATALOG, Exposure, MAX_DESCRIPTION_CHARS, clip_chars};
 use super::context::ToolContext;
+use super::db::{
+    self, BaseInfo, BaseListing, DbGetGameParams, DbInfoParams, DbListParams, DbResultsParams,
+    DbSearchHeaderParams, DbSearchMovesParams, DbSearchPatternParams, DbSearchPositionParams,
+    GameDetail, PlayerProfile, PlayerProfileParams, ResultsPage, SearchOutcome,
+};
 use super::engine::{self, EngineAnalysis, EngineAnalyzeParams, EngineListParams, EngineListing};
 use super::error::{CallError, ErrorCode, ToolError};
+use super::opening::{
+    self, NoveltyAnswer, OpeningExploreParams, OpeningNoveltyParams, OpeningTree,
+};
 use super::position::{
     self, MovesValidateParams, MovesValidation, PositionDescribeParams, PositionDescription,
 };
@@ -68,6 +76,38 @@ fn spec_of(name: &str) -> Option<ToolSpec> {
         engine::ANALYZE_NAME => (
             engine::ANALYZE_DESCRIPTION,
             input_schema::<EngineAnalyzeParams>(),
+        ),
+        db::LIST_NAME => (db::LIST_DESCRIPTION, input_schema::<DbListParams>()),
+        db::INFO_NAME => (db::INFO_DESCRIPTION, input_schema::<DbInfoParams>()),
+        db::SEARCH_HEADER_NAME => (
+            db::SEARCH_HEADER_DESCRIPTION,
+            input_schema::<DbSearchHeaderParams>(),
+        ),
+        db::SEARCH_POSITION_NAME => (
+            db::SEARCH_POSITION_DESCRIPTION,
+            input_schema::<DbSearchPositionParams>(),
+        ),
+        db::SEARCH_MOVES_NAME => (
+            db::SEARCH_MOVES_DESCRIPTION,
+            input_schema::<DbSearchMovesParams>(),
+        ),
+        db::SEARCH_PATTERN_NAME => (
+            db::SEARCH_PATTERN_DESCRIPTION,
+            input_schema::<DbSearchPatternParams>(),
+        ),
+        db::RESULTS_NAME => (db::RESULTS_DESCRIPTION, input_schema::<DbResultsParams>()),
+        db::GET_GAME_NAME => (db::GET_GAME_DESCRIPTION, input_schema::<DbGetGameParams>()),
+        db::PROFILE_NAME => (
+            db::PROFILE_DESCRIPTION,
+            input_schema::<PlayerProfileParams>(),
+        ),
+        opening::EXPLORE_NAME => (
+            opening::EXPLORE_DESCRIPTION,
+            input_schema::<OpeningExploreParams>(),
+        ),
+        opening::NOVELTY_NAME => (
+            opening::NOVELTY_DESCRIPTION,
+            input_schema::<OpeningNoveltyParams>(),
         ),
         _ => return None,
     };
@@ -159,7 +199,7 @@ pub fn call(name: &str, arguments: &Value) -> Result<ToolOutput, CallError> {
             let result = position::validate(&params)?;
             Ok(output_of(&result, MovesValidation::summary)?)
         }
-        engine::LIST_NAME | engine::ANALYZE_NAME => Err(ToolError::new(
+        name if needs_context(name) => Err(ToolError::new(
             ErrorCode::NotAvailable,
             "This tool needs an execution context.",
         )
@@ -176,8 +216,32 @@ pub fn call(name: &str, arguments: &Value) -> Result<ToolOutput, CallError> {
     }
 }
 
+/// Whether `name` only answers through [`call_async`], with a
+/// [`ToolContext`]: the engine tools, which run a program, and the database
+/// tools, which read the bases the host resolved. [`call`] refuses them with
+/// `not_available`.
+#[must_use]
+pub fn needs_context(name: &str) -> bool {
+    matches!(
+        name,
+        engine::LIST_NAME
+            | engine::ANALYZE_NAME
+            | db::LIST_NAME
+            | db::INFO_NAME
+            | db::SEARCH_HEADER_NAME
+            | db::SEARCH_POSITION_NAME
+            | db::SEARCH_MOVES_NAME
+            | db::SEARCH_PATTERN_NAME
+            | db::RESULTS_NAME
+            | db::GET_GAME_NAME
+            | db::PROFILE_NAME
+            | opening::EXPLORE_NAME
+            | opening::NOVELTY_NAME
+    )
+}
+
 /// Runs the tool `name` with `arguments` like [`call`], and also the tools
-/// that need a [`ToolContext`] (`engine_list`, `engine_analyze`).
+/// that need a [`ToolContext`] ([`needs_context`]).
 ///
 /// Dropping the future cancels the call; for `engine_analyze` that stops the
 /// search and leaves the pool usable (D5004).
@@ -201,6 +265,66 @@ pub async fn call_async(
             let params: EngineAnalyzeParams = parse_arguments(arguments)?;
             let result = engine::analyze(ctx, &params).await?;
             Ok(output_of(&result, EngineAnalysis::summary)?)
+        }
+        db::LIST_NAME => {
+            let _: DbListParams = parse_arguments(arguments)?;
+            let result = db::list_async(ctx).await?;
+            Ok(output_of(&result, BaseListing::summary)?)
+        }
+        db::INFO_NAME => {
+            let params: DbInfoParams = parse_arguments(arguments)?;
+            let result = db::info_async(ctx, &params).await?;
+            Ok(output_of(&result, BaseInfo::summary)?)
+        }
+        db::SEARCH_HEADER_NAME => {
+            let params: DbSearchHeaderParams = parse_arguments(arguments)?;
+            let result = db::search_async(ctx, &params).await?;
+            Ok(output_of(&result, SearchOutcome::summary)?)
+        }
+        db::SEARCH_POSITION_NAME => {
+            check_moves_ceiling(arguments)?;
+            let params: DbSearchPositionParams = parse_arguments(arguments)?;
+            let result = db::search_position_async(ctx, &params).await?;
+            Ok(output_of(&result, SearchOutcome::summary)?)
+        }
+        db::SEARCH_MOVES_NAME => {
+            // Its own ceiling is the 64 words of the search, checked before
+            // the base is opened; `check_moves_ceiling` is about a line of
+            // play, which this is not.
+            let params: DbSearchMovesParams = parse_arguments(arguments)?;
+            let result = db::search_moves_async(ctx, &params).await?;
+            Ok(output_of(&result, SearchOutcome::summary)?)
+        }
+        db::SEARCH_PATTERN_NAME => {
+            let params: DbSearchPatternParams = parse_arguments(arguments)?;
+            let result = db::search_pattern_async(ctx, &params).await?;
+            Ok(output_of(&result, SearchOutcome::summary)?)
+        }
+        db::RESULTS_NAME => {
+            let params: DbResultsParams = parse_arguments(arguments)?;
+            let result = db::results_async(ctx, &params).await?;
+            Ok(output_of(&result, ResultsPage::summary)?)
+        }
+        db::GET_GAME_NAME => {
+            let params: DbGetGameParams = parse_arguments(arguments)?;
+            let result = db::get_game_async(ctx, &params).await?;
+            Ok(output_of(&result, GameDetail::summary)?)
+        }
+        db::PROFILE_NAME => {
+            let params: PlayerProfileParams = parse_arguments(arguments)?;
+            let result = db::profile_async(ctx, &params).await?;
+            Ok(output_of(&result, PlayerProfile::summary)?)
+        }
+        opening::EXPLORE_NAME => {
+            check_moves_ceiling(arguments)?;
+            let params: OpeningExploreParams = parse_arguments(arguments)?;
+            let result = opening::explore_async(ctx, &params).await?;
+            Ok(output_of(&result, OpeningTree::summary)?)
+        }
+        opening::NOVELTY_NAME => {
+            let params: OpeningNoveltyParams = parse_arguments(arguments)?;
+            let result = opening::novelty_async(ctx, &params).await?;
+            Ok(output_of(&result, NoveltyAnswer::summary)?)
         }
         _ => call(name, arguments),
     }
@@ -279,10 +403,13 @@ mod tests {
     #[test]
     fn specs_follow_the_exposure() {
         let none = Exposure {
-            toolsets: vec![super::super::Group::Db],
+            toolsets: vec![super::super::Group::Study],
             read_only: false,
         };
-        assert!(specs(&none).is_empty());
+        assert!(
+            specs(&none).is_empty(),
+            "the study tools are not written yet"
+        );
         let names: Vec<String> = specs(&Exposure::default())
             .into_iter()
             .map(|s| s.name)
@@ -293,7 +420,18 @@ mod tests {
                 "position_describe",
                 "moves_validate",
                 "engine_list",
-                "engine_analyze"
+                "engine_analyze",
+                "opening_explore",
+                "opening_novelty",
+                "db_list",
+                "db_info",
+                "db_search_header",
+                "db_search_position",
+                "db_search_moves",
+                "db_search_pattern",
+                "db_results",
+                "db_get_game",
+                "player_profile"
             ]
         );
     }

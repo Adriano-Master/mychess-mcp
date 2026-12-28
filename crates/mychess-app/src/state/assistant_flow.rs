@@ -19,11 +19,16 @@ use crate::assistant::{
     MAX_CONVERSATION_BYTES, MAX_USER_CHARS, ModelsPurpose, TokenTotals, ToolActivity, ToolJob,
     ToolReport, error_report, provider_options, report_of, system_prompt, tool_defs,
 };
+use crate::bases::BaseKind;
 use crate::effect::Effect;
 use crate::engines::Hotkey;
-use crate::llm_tools::{ErrorCode, ToolError};
+use crate::llm_tools::{AllowedBase, BaseFormat, ErrorCode, ToolError, unique_base_id};
 use crate::prefs::{LanguagePref, PrefChange, PrefsMessage};
 use crate::state::AppState;
+
+/// The name the database tools give the Clipbase (the interface translates
+/// its own label; a tool answer is not interface text).
+const CLIPBASE_NAME: &str = "Clipbase";
 
 /// What the loop is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -753,7 +758,49 @@ impl AppState {
             entries: self.engines.engines().to_vec(),
             default_name,
             defaults: self.prefs.analysis.run_defaults(),
+            bases: self.assistant_bases(),
         }
+    }
+
+    /// The databases the database tools may read (D4707): the bases the user
+    /// has open, the Clipbase included, each addressed by an id made from the
+    /// name of its file. The path of a base never reaches the model: `root`
+    /// shows the name of the file alone, never its folders.
+    fn assistant_bases(&self) -> Vec<AllowedBase> {
+        let mut bases: Vec<AllowedBase> = Vec::new();
+        let mut taken: Vec<String> = Vec::new();
+        for (_, slot) in self.bases.iter() {
+            let (format, fallback) = match slot.kind {
+                BaseKind::Si4 => (BaseFormat::Si4, "base"),
+                BaseKind::Pgn => (BaseFormat::Pgn, "base"),
+                BaseKind::Clipbase => (BaseFormat::Clipbase, "clipbase"),
+            };
+            let file = slot
+                .path
+                .as_deref()
+                .and_then(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned());
+            let stem = slot
+                .path
+                .as_deref()
+                .and_then(|path| path.file_stem())
+                .map(|stem| stem.to_string_lossy().into_owned());
+            let base_id = unique_base_id(stem.as_deref().unwrap_or(fallback), &taken);
+            taken.push(base_id.clone());
+            let name = match slot.kind {
+                BaseKind::Clipbase => CLIPBASE_NAME.to_owned(),
+                _ => stem.unwrap_or_else(|| base_id.clone()),
+            };
+            let display = file.unwrap_or_else(|| base_id.clone());
+            bases.push(AllowedBase::new(
+                base_id,
+                name,
+                format,
+                display,
+                slot.source.clone(),
+            ));
+        }
+        bases
     }
 
     /// Ends the engines of the assistant (pool): on quit and when an online

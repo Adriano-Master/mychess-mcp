@@ -302,6 +302,27 @@ fn check_anchors(language: &str) {
     }
 }
 
+/// The `F1` of the assistant opens a section named by position (D4967): in
+/// every language it must be the "AI assistant" heading of chapter 6, and
+/// the two manuals must keep it at the same position.
+#[test]
+fn f1_for_the_assistant_opens_the_same_section_in_every_language() {
+    use mychess_app::manual::{ASSISTANT_SECTION, HelpContext, help_place};
+    let expected = [("pt-BR", "assistente-de-ia"), ("en-US", "ai-assistant")];
+    for (language, slug) in expected {
+        let index = index(language);
+        let (chapter, anchor) = help_place(HelpContext::Assistant, &index);
+        assert_eq!(chapter, 6, "{language}");
+        assert_eq!(anchor.as_deref(), Some(slug), "{language}");
+        assert!(index.has_anchor(chapter, slug), "{language}");
+        assert_eq!(
+            index.section_slug(chapter, ASSISTANT_SECTION),
+            Some(slug),
+            "{language}"
+        );
+    }
+}
+
 /// The `F1` of the layouts opens a section named by position (D4870): in
 /// every language it must be the "Panes and layout" heading, and the two
 /// manuals must keep it at the same position.

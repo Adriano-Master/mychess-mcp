@@ -83,9 +83,10 @@ async fn every_tool_follows_the_conventions_of_section_6_1() {
     let client = connect_default().await;
     for tool in list_json(&client).await {
         let name = tool["name"].as_str().expect("name");
-        // <domain>_<verb>, snake_case, English.
+        // <domain>_<verb>, snake_case, English (the verb of the spec may be
+        // two words: `db_search_header`, `db_get_game`).
         assert!(
-            name.split('_').count() == 2
+            (2..=3).contains(&name.split('_').count())
                 && name
                     .chars()
                     .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit()),
@@ -100,8 +101,21 @@ async fn every_tool_follows_the_conventions_of_section_6_1() {
         // Annotations of table 6.2: RO + I, never open-world.
         let a = &tool["annotations"];
         assert_eq!(a["readOnlyHint"], true, "{name}");
-        // `engine_analyze` is read-only but not idempotent (table 6.2: RO only).
-        assert_eq!(a["idempotentHint"], name != "engine_analyze", "{name}");
+        // Table 6.2 marks some tools RO only: `engine_analyze`, which
+        // searches, and the searches of a base, which store a new result set
+        // on every call.
+        let not_idempotent = [
+            "engine_analyze",
+            "db_search_header",
+            "db_search_position",
+            "db_search_moves",
+            "db_search_pattern",
+        ];
+        assert_eq!(
+            a["idempotentHint"],
+            !not_idempotent.contains(&name),
+            "{name}"
+        );
         assert_ne!(a["openWorldHint"], true, "{name}");
         assert_ne!(a["destructiveHint"], true, "{name}");
     }
@@ -312,13 +326,24 @@ async fn every_listed_tool_has_a_family_and_the_locked_ones_answer_online_lock()
         let static_name: &'static str = Box::leak(name.clone().into_boxed_str());
         match rule {
             Rule::Free => {
-                let arguments = if name == "engine_list" {
-                    json!({})
-                } else {
-                    json!({"moves": ["e4"]})
+                let arguments = match name.as_str() {
+                    "engine_list" | "db_list" => json!({}),
+                    "db_info" | "db_search_header" => json!({"base": "none"}),
+                    "db_search_pattern" => json!({"base": "none", "preset": "iqp"}),
+                    "player_profile" => json!({"base": "none", "name": "Nobody, N"}),
+                    "db_results" => json!({"result_id": "none"}),
+                    "db_get_game" => json!({"base": "none", "number": 1}),
+                    _ => json!({"moves": ["e4"]}),
                 };
                 let ok = call(&client, static_name, &arguments).await;
-                assert_ne!(ok.is_error, Some(true), "{name} is free");
+                // A free tool may still fail for its own reasons (this server
+                // has no database at all); what the lock must never do is
+                // stop it.
+                assert_ne!(
+                    structured(&ok)["code"],
+                    "online_lock",
+                    "{name} is free but was locked"
+                );
             }
             Rule::Always(_) => {
                 let locked = call(&client, static_name, &json!({})).await;

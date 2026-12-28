@@ -19,11 +19,13 @@
 
 mod catalog;
 mod context;
+pub mod db;
 mod dispatch;
 pub mod engine;
 pub mod error;
 mod families;
 pub mod movetext;
+pub mod opening;
 mod pool;
 pub mod position;
 
@@ -35,7 +37,12 @@ pub use catalog::{
 pub use context::{
     AllowedEngine, EngineLimits, MAX_SEARCH_SECS_LIMIT, ToolContext, executable_exists,
 };
-pub use dispatch::{ToolOutput, ToolSpec, call, call_async, specs};
+pub use db::{
+    AllowedBase, BaseFormat, PatternParams, PositionMatch, PresetId, ResultSets, SearchSide,
+    unique_base_id,
+};
+pub use dispatch::{ToolOutput, ToolSpec, call, call_async, needs_context, specs};
 pub use error::{CallError, ErrorCode, ToolError, ToolErrorBody};
 pub use families::{FAMILIES, Rule, family_for};
+pub use opening::{OpeningExploreParams, OpeningTree};
 pub use pool::{EnginePool, IDLE_AFTER, MAX_ALIVE};

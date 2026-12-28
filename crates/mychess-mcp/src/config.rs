@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, ValueEnum};
 use mychess_app::engines::{EngineDraft, EngineList, Protocol, RunDefaults, load_engine_list};
 use mychess_app::llm_tools::{
-    AllowedEngine, EngineLimits, EnginePool, Exposure, Group, ToolContext, executable_exists,
+    AllowedBase, AllowedEngine, BaseFormat, EngineLimits, EnginePool, Exposure, Group, ToolContext,
+    executable_exists, unique_base_id,
 };
 use mychess_app::online::{MarkerInfo, marker_path, read_marker};
 use mychess_app::start::{
@@ -23,6 +24,16 @@ use crate::sandbox::{Sandbox, SandboxRoots};
 
 /// Largest settings file read, in bytes.
 const MAX_SETTINGS_BYTES: u64 = 4 << 20;
+
+/// Most databases offered to the model (spec section 6.8).
+pub const MAX_BASES: usize = 500;
+
+/// How many levels of folders under a root are searched for databases: the
+/// files of the root itself and those of its subfolders (spec section 6.8).
+const MAX_BASE_DEPTH: usize = 2;
+
+/// The extensions of a database file, without the dot and in lowercase.
+const BASE_EXTENSIONS: [&str; 3] = ["si4", "pgn", "pgn.gz"];
 
 /// Default hash ceiling per engine, in MiB (D4719).
 pub const DEFAULT_HASH_MB: u32 = 256;
@@ -150,6 +161,22 @@ pub struct EngineSummary {
     pub draft: EngineDraft,
 }
 
+/// One database the server found (spec section 6.8). The path stays here:
+/// the model is given `id` and `display` only (D4707).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaseSummary {
+    /// The id the model names.
+    pub id: String,
+    /// The name of the file without its extension.
+    pub name: String,
+    /// The kind of file.
+    pub format: BaseFormat,
+    /// Where the file is.
+    pub path: PathBuf,
+    /// The path written with a root alias (`home:Databases/twic.si4`).
+    pub display: String,
+}
+
 /// The resolved configuration. Every field is read-only after
 /// [`Config::resolve`]; fields marked "slice c" are only stored for now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,6 +214,8 @@ pub struct Config {
     pub log_file: Option<PathBuf>,
     /// The engines available, configured ones first.
     pub engines: Vec<EngineSummary>,
+    /// The databases found, in the order the model sees them.
+    pub bases: Vec<BaseSummary>,
     /// Problems found while resolving (shown by `--check`).
     pub problems: Vec<String>,
 }
@@ -210,6 +239,7 @@ impl Default for Config {
             allow_network: false,
             log_file: None,
             engines: Vec::new(),
+            bases: Vec::new(),
             problems: Vec::new(),
         }
     }
@@ -298,10 +328,12 @@ impl Config {
             allow_network: cli.allow_network,
             log_file: cli.log_file.clone(),
             engines: Vec::new(),
+            bases: Vec::new(),
             problems,
         };
         config.read_preferences();
         config.read_engines();
+        config.read_databases();
         config
     }
 
@@ -382,9 +414,75 @@ impl Config {
         }
     }
 
-    /// The context of the engine tools: the engines of the list (the program
-    /// is only ever chosen by name), the ceilings and a fresh pool (D4719,
-    /// D4721). Engines run at low priority.
+    /// Looks for the databases in `MyChess/Databases/` and in the extra read
+    /// roots: the `.si4`, `.pgn` and `.pgn.gz` files of each root and of its
+    /// subfolders, at most [`MAX_BASES`] of them (spec section 6.8). Only the
+    /// names are read here; a file is opened when a tool first reads it
+    /// (D4707).
+    fn read_databases(&mut self) {
+        let sandbox = self.sandbox();
+        let mut roots: Vec<PathBuf> = Vec::new();
+        if let Some(root) = &self.root {
+            roots.push(root.join("Databases"));
+        }
+        roots.extend(self.allow_dirs.iter().cloned());
+        let mut taken: Vec<String> = Vec::new();
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let mut full = false;
+        for dir in &roots {
+            for path in database_files(dir) {
+                let identity = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+                if seen.contains(&identity) {
+                    continue;
+                }
+                if self.bases.len() >= MAX_BASES {
+                    full = true;
+                    break;
+                }
+                seen.push(identity);
+                let stem = base_stem(&path);
+                let id = unique_base_id(&stem, &taken);
+                taken.push(id.clone());
+                self.bases.push(BaseSummary {
+                    display: sandbox.display(&path),
+                    format: base_format(&path),
+                    name: stem,
+                    id,
+                    path,
+                });
+            }
+            if full {
+                break;
+            }
+        }
+        if full {
+            self.problems.push(format!(
+                "more than {MAX_BASES} databases were found; only the first ones are offered"
+            ));
+        }
+    }
+
+    /// The databases the tools may read, each opened on the first call that
+    /// reads it (D4707).
+    #[must_use]
+    fn allowed_bases(&self) -> Vec<AllowedBase> {
+        self.bases
+            .iter()
+            .map(|base| {
+                AllowedBase::from_file(
+                    base.id.clone(),
+                    base.name.clone(),
+                    base.format,
+                    base.display.clone(),
+                    base.path.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// The context of the engine and database tools: the engines of the list
+    /// (the program is only ever chosen by name), the ceilings, a fresh pool
+    /// (D4719, D4721) and the databases found. Engines run at low priority.
     #[must_use]
     pub fn tool_context(&self) -> ToolContext {
         let defaults = RunDefaults {
@@ -406,6 +504,7 @@ impl Config {
             EngineLimits::new(self.max_search_secs, self.threads, self.hash_mb),
             EnginePool::new(),
         )
+        .with_databases(self.allowed_bases())
     }
 
     /// The roots of the file sandbox.
@@ -437,6 +536,101 @@ impl Config {
     pub fn online_marker(&self) -> Option<MarkerInfo> {
         self.config_dir.as_deref().and_then(read_marker)
     }
+}
+
+/// The database files under `dir`: its own and those of its subfolders
+/// ([`MAX_BASE_DEPTH`] levels), sorted by path so one folder always gives the
+/// same ids. A folder that cannot be read is skipped (`--check` reports it).
+///
+/// Nothing here may depend on the order `read_dir` happens to give: the ids
+/// the model uses come from this order (and so do the `-2` suffixes of
+/// [`unique_base_id`]), and they have to be the same on every run and every
+/// machine. The subfolders are therefore walked by name, and the whole list
+/// is sorted before the ceiling cuts it.
+fn database_files(dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut folders: Vec<(PathBuf, usize)> = vec![(dir.to_path_buf(), 1)];
+    while let Some((folder, depth)) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        let mut files: Vec<PathBuf> = Vec::new();
+        let mut subfolders: Vec<PathBuf> = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if depth < MAX_BASE_DEPTH {
+                    subfolders.push(path);
+                }
+            } else if is_database_file(&path) {
+                files.push(path);
+            }
+            if found.len() + files.len() > MAX_BASES {
+                break;
+            }
+        }
+        files.sort();
+        found.extend(files);
+        // The stack is popped from the end: pushing the names backwards
+        // reads the subfolders in the order of their names.
+        subfolders.sort();
+        folders.extend(
+            subfolders
+                .into_iter()
+                .rev()
+                .map(|path| (path, depth.saturating_add(1))),
+        );
+        if found.len() > MAX_BASES {
+            break;
+        }
+    }
+    found.sort();
+    found.truncate(MAX_BASES);
+    found
+}
+
+/// Whether `path` is named like a database file, whatever its case.
+fn is_database_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    BASE_EXTENSIONS
+        .iter()
+        .any(|ext| lower.len() > ext.len() + 1 && lower.ends_with(&format!(".{ext}")))
+}
+
+/// The kind of database `path` holds, from its name. The file systems of
+/// Windows and macOS ignore case, so the extension is compared without it.
+fn base_format(path: &Path) -> BaseFormat {
+    let si4 = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("si4"));
+    if si4 {
+        BaseFormat::Si4
+    } else {
+        BaseFormat::Pgn
+    }
+}
+
+/// The name of a database without its extension (`twic.pgn.gz` gives
+/// `twic`).
+fn base_stem(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let lower = name.to_ascii_lowercase();
+    for ext in BASE_EXTENSIONS {
+        if let Some(cut) = lower.strip_suffix(&format!(".{ext}")) {
+            return name[..cut.len()].to_owned();
+        }
+    }
+    name.to_owned()
 }
 
 #[cfg(test)]
@@ -573,6 +767,26 @@ mod tests {
             "{:?}",
             config.engines
         );
+    }
+
+    /// The ids the model uses come from the order of this list, so the order
+    /// is the order of the paths, not the one `read_dir` happens to give.
+    #[test]
+    fn the_databases_are_found_in_the_order_of_their_paths() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let databases = dir.path().join("MyChess").join("Databases");
+        // Created back to front on purpose: `read_dir` often answers in the
+        // order the entries were made.
+        std::fs::create_dir_all(databases.join("zz")).expect("mkdir");
+        std::fs::write(databases.join("zz").join("alpha.si4"), b"x").expect("write");
+        std::fs::create_dir_all(databases.join("aa")).expect("mkdir");
+        std::fs::write(databases.join("aa").join("gamma.pgn"), b"x").expect("write");
+        std::fs::write(databases.join("middle.si4"), b"x").expect("write");
+
+        let cli = parse(&["--home", &dir.path().to_string_lossy()]).expect("parse");
+        let config = Config::resolve(&cli, inputs(Path::new("/nowhere")));
+        let ids: Vec<&str> = config.bases.iter().map(|base| base.id.as_str()).collect();
+        assert_eq!(ids, vec!["gamma", "middle", "alpha"], "{:?}", config.bases);
     }
 
     #[test]

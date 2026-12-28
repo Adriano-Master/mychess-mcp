@@ -4,9 +4,9 @@ use iced::widget::{button, column, container, pane_grid, stack, text};
 use iced::{Element, Length};
 
 use super::{
-    analysis, annotate_dialog, arena_panel, assistant_panel, book_panel, browser, dialogs, game_list, graph,
-    menu_bar, notation, notation_panel, online_panel, pane_tabs, panes, report_panel, ribbon,
-    status_bar, tablebase_panel, tournament_panel, tree,
+    analysis, annotate_dialog, arena_panel, assistant_panel, book_panel, browser, dialogs,
+    game_list, graph, menu_bar, notation, notation_panel, online_panel, pane_tabs, panes,
+    report_panel, ribbon, status_bar, tablebase_panel, tournament_panel, tree,
 };
 use super::{crosstable_panel, epd, filter_stats_panel, ptracker_panel, rating_panel};
 use crate::app_api;
@@ -48,6 +48,12 @@ fn grid(shell: &Shell) -> Element<'_, Message> {
                 with_bar,
                 tablebase_panel::view(shell),
                 "pane-bar-tablebase",
+            ),
+            PaneKind::Assistant => bar_if(
+                shell,
+                with_bar,
+                assistant_panel::view(shell),
+                "pane-bar-assistant",
             ),
             PaneKind::Crosstable => bar_if(
                 shell,

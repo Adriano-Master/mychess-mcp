@@ -148,9 +148,9 @@ pub enum HelpContext {
     Unknown,
 }
 
-/// The chapter (and heading) `F1` opens for a context (D4062). The headings
-/// are only given for sections without accents; today only the assistant
-/// has one (`assistente-de-ia`, D4967).
+/// The chapter (and heading) `F1` opens for a context (D4062). No context
+/// names a heading here: a section of a chapter is named by position, in
+/// [`help_section`], because its anchor changes with the language (D4083).
 #[must_use]
 pub fn help_target(context: HelpContext) -> (usize, Option<&'static str>) {
     let chapter = match context {
@@ -159,14 +159,12 @@ pub fn help_target(context: HelpContext) -> (usize, Option<&'static str>) {
         HelpContext::Databases => 3,
         HelpContext::Searches => 4,
         HelpContext::Openings => 5,
-        HelpContext::Engines => 6,
         HelpContext::Play => 7,
         HelpContext::Training => 8,
         HelpContext::Players => 9,
         HelpContext::Reports => 10,
         HelpContext::Appearance | HelpContext::Layouts => 11,
-        HelpContext::Appearance => 11,
-        HelpContext::Assistant => return (6, Some("assistente-de-ia")),
+        HelpContext::Engines | HelpContext::Assistant => 6,
     };
     (chapter, None)
 }
@@ -182,12 +180,16 @@ pub fn help_target(context: HelpContext) -> (usize, Option<&'static str>) {
 pub fn help_section(context: HelpContext) -> Option<usize> {
     match context {
         HelpContext::Layouts => Some(LAYOUTS_SECTION),
+        HelpContext::Assistant => Some(ASSISTANT_SECTION),
         _ => None,
     }
 }
 
 /// The `##` section of "Panes and layout" in chapter 11 (zero-based).
 pub const LAYOUTS_SECTION: usize = 4;
+
+/// The `##` section of "AI assistant" in chapter 6 (zero-based, D4967).
+pub const ASSISTANT_SECTION: usize = 9;
 
 /// The place `F1` opens for a context, in the language of `index`: the
 /// chapter of [`help_target`] and the anchor of the [`help_section`] read
@@ -316,12 +318,8 @@ mod tests {
         for (context, chapter) in table {
             assert_eq!(help_target(context).0, chapter, "{context:?}");
         }
-        assert_eq!(
-            help_target(C::Assistant).1,
-            Some("assistente-de-ia"),
-            "the assistant opens its own section"
-        );
         assert_eq!(help_target(C::Engines).1, None);
+        assert_eq!(help_target(C::Assistant).1, None);
     }
 
     #[test]

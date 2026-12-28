@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use mychess_engine::{EngineConfig, OptionValue, Protocol};
 
+use super::db::{AllowedBase, ResultSets};
 use super::error::{ErrorCode, ToolError};
 use super::pool::EnginePool;
 
@@ -163,6 +164,8 @@ pub struct ToolContext {
     default_engine: Option<String>,
     limits: EngineLimits,
     pool: EnginePool,
+    bases: Arc<[AllowedBase]>,
+    result_sets: ResultSets,
 }
 
 impl ToolContext {
@@ -180,7 +183,45 @@ impl ToolContext {
             default_engine,
             limits,
             pool,
+            bases: Vec::new().into(),
+            result_sets: ResultSets::new(),
         }
+    }
+
+    /// The same context over the result store `sets` instead of a fresh
+    /// one. A host that builds a context per batch of calls (the in-app
+    /// assistant) has to keep the store itself, or the `result_id` of a
+    /// search would be gone by the next call (D4727).
+    #[must_use]
+    pub fn with_result_sets(mut self, sets: ResultSets) -> ToolContext {
+        self.result_sets = sets;
+        self
+    }
+
+    /// The same context with the databases `bases`, which the host resolved
+    /// (D4707). Without this the database tools answer `unknown_base`.
+    #[must_use]
+    pub fn with_databases(mut self, bases: Vec<AllowedBase>) -> ToolContext {
+        self.bases = bases.into();
+        self
+    }
+
+    /// The databases the tools may read.
+    #[must_use]
+    pub fn bases(&self) -> &[AllowedBase] {
+        &self.bases
+    }
+
+    /// The same list, shared: a database tool takes it to a blocking thread.
+    #[must_use]
+    pub fn bases_shared(&self) -> Arc<[AllowedBase]> {
+        Arc::clone(&self.bases)
+    }
+
+    /// The result sets of the searches.
+    #[must_use]
+    pub fn result_sets(&self) -> &ResultSets {
+        &self.result_sets
     }
 
     /// The ceilings.
