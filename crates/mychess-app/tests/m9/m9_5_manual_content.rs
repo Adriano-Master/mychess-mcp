@@ -343,3 +343,30 @@ fn f1_for_layouts_opens_the_same_section_in_every_language() {
         );
     }
 }
+
+/// The level-2 headings of a chapter, outside fenced code.
+fn section_count(text: &str) -> usize {
+    prose(text)
+        .iter()
+        .filter(|(_, line)| line.starts_with("## "))
+        .count()
+}
+
+/// Spec M9-5, slice d: the en-US manual has the same files as the pt-BR one
+/// (checked above) **and** the same sections in each of them, so that a
+/// reader who switches languages finds the same chapter, and so that
+/// `help_place` keeps landing on the section it names by position (D4870).
+#[test]
+fn every_chapter_has_the_same_sections_in_both_languages() {
+    let original = chapters("pt-BR");
+    let translated = chapters("en-US");
+    assert_eq!(original.len(), translated.len());
+    for ((name, text), (other, other_text)) in original.iter().zip(&translated) {
+        assert_eq!(name, other, "the chapters are read in the same order");
+        assert_eq!(
+            section_count(text),
+            section_count(other_text),
+            "{name}: the en-US chapter does not have the sections of the pt-BR one"
+        );
+    }
+}
