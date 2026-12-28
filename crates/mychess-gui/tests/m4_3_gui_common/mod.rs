@@ -10,9 +10,7 @@
     clippy::assert_is_empty
 )]
 
-#[path = "../m3_6_common/mod.rs"]
-pub mod c;
-
+pub(crate) use crate::m3_6_common as c;
 pub use c::{Rig, ctrl, key_char};
 use iced::{Element, Settings, Size};
 use iced_test::Simulator;

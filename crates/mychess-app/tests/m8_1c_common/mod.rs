@@ -11,9 +11,7 @@
     clippy::expect_used
 )]
 
-#[path = "../m8_1_common/mod.rs"]
-pub mod base;
-
+pub(crate) use crate::m8_1_common as base;
 use std::collections::HashSet;
 use std::time::Instant;
 

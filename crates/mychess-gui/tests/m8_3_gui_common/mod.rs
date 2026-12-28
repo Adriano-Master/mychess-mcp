@@ -16,7 +16,7 @@ use mychess_app::online::{AccountView, Link, OnlineGame, OnlinePhase, PlayingSta
 use mychess_core::Color;
 use mychess_online::models::GameFull;
 
-use super::common::Rig;
+use crate::common::Rig;
 
 pub const GAME_ID: &str = "abcd1234";
 

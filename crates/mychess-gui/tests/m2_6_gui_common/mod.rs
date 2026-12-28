@@ -26,9 +26,7 @@
     clippy::float_cmp
 )]
 
-#[path = "../m2_4_common/mod.rs"]
-pub mod common;
-
+pub(crate) use crate::common;
 use std::path::Path;
 
 use iced::widget::pane_grid;

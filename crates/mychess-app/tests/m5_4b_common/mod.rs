@@ -8,9 +8,7 @@
     clippy::expect_used
 )]
 
-#[path = "../m5_2_common/mod.rs"]
-pub mod base;
-
+pub(crate) use crate::m5_2_common as base;
 use std::path::{Path, PathBuf};
 
 pub use base::{Rig, STD};

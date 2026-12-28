@@ -12,9 +12,7 @@
     clippy::expect_used
 )]
 
-#[path = "../m8_1_common/mod.rs"]
-pub mod base;
-
+pub(crate) use crate::m8_1_common as base;
 pub use base::*;
 use mychess_app::engines::{EngineDraft, EngineMessage, StartMode};
 use mychess_app::{AppState, CoachConfig, ColorChoice, Effect, Message, PlayConfig, update};

@@ -10,9 +10,7 @@
     clippy::assert_is_empty
 )]
 
-#[path = "../m3_4b_common/mod.rs"]
-pub mod b;
-
+pub(crate) use crate::m3_4b_common as b;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 

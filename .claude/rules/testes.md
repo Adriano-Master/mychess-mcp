@@ -20,13 +20,47 @@ paths:
 | Tipo | Onde | Para quê |
 |---|---|---|
 | Unitário | `#[cfg(test)] mod tests` no fim do arquivo | Toda função com lógica |
-| Integração | `crates/<crate>/tests/*.rs` (só API pública) | Fluxos do crate: ler banco, importar PGN, sessão de engine |
+| Integração | `crates/<crate>/tests/` (só API pública) | Fluxos do crate: ler banco, importar PGN, sessão de engine |
 | Propriedade | `proptest` | Round-trips (FEN, SAN, PGN, SI4) e invariantes |
 | Perft | `crates/mychess-core/tests/perft.rs` | Geração de lances através do nosso encapsulamento |
 | Snapshot | `insta` | Saídas textuais grandes: PGN exportado, relatórios |
 | Compatibilidade | funções `compat_*` com `#[ignore]` | Arquivos e bytes do Scid vs PC |
 | GUI | `mychess-app` (regras) + `iced_test` (widgets) | Interações e telas, sem janela |
 | Benchmark | `crates/<crate>/benches/` (`criterion`, `harness = false`) | Caminhos críticos |
+
+## Onde fica um teste de integração novo
+
+O Cargo linka **um executável por alvo** de teste, e cada um deles leva o crate
+inteiro e suas dependências: no `mychess-gui` são ~330 MB, no `mychess-app`
+~185 MB. Um arquivo solto em `tests/` é um alvo; 709 deles encheram o disco e
+travaram o `cargo xtask test` (`docs/roteiro.md`).
+
+Por isso, nos crates grandes os testes são agrupados em **um alvo por marco**:
+
+```
+crates/mychess-app/tests/
+  m8/main.rs            # a raiz do alvo `m8`: só `mod` e os `#[path]`
+  m8/m8_3_lock.rs       # um arquivo por fatia, como antes
+  m8_3_common/mod.rs    # ajudantes compartilhados, fora dos grupos
+```
+
+- Arquivo novo: crie `tests/<marco>/<nome>.rs` e acrescente `mod <nome>;` ao
+  `tests/<marco>/main.rs`, em ordem alfabética. **Não** crie `tests/<nome>.rs`
+  solto, que vira um alvo novo.
+- O alvo é `tests/<marco>/main.rs`, e não `tests/<marco>.rs` com uma pasta ao
+  lado: no arquivo **raiz** de um alvo, `mod x;` procura `tests/x.rs`, não
+  `tests/<marco>/x.rs`.
+- Ajudante compartilhado continua em `tests/<area>_common/mod.rs` e é
+  carregado **uma vez** na raiz do alvo
+  (`#[path = "../<area>_common/mod.rs"] mod <area>_common;`, privado ao alvo).
+  No arquivo de teste, use `use crate::<area>_common;` (ou
+  `use crate::<area>_common as base;`); dentro de um ajudante que usa outro,
+  `pub(crate) use crate::<outro>;`. Declarar o mesmo arquivo com `#[path]` duas
+  vezes no mesmo alvo é erro (`clippy::duplicate_mod`).
+- Caminho relativo a arquivo (`include_str!`, `#[path]`) conta a partir da
+  pasta do arquivo: dentro de `tests/<marco>/` é um nível mais fundo.
+  `env!("CARGO_MANIFEST_DIR")` não muda.
+- Os crates pequenos (até ~25 alvos) continuam com um arquivo por alvo.
 
 ## Convenções
 - O nome descreve comportamento e condição, em inglês:

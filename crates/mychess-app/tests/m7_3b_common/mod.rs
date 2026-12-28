@@ -12,9 +12,7 @@
 
 use std::path::Path;
 
-#[path = "../m7_2b_common/mod.rs"]
-mod base;
-
+use crate::m7_2b_common as base;
 pub use mychess_app::player_report::{
     NameMatching, PlayerColor, PlayerFailure, PlayerPhase, PlayerReportEffect, PlayerReportMessage,
     PlayerReportNotice, PlayerReportPrefs, PlayerRequest, PlayerStart, ReportFormat, ReportPart,

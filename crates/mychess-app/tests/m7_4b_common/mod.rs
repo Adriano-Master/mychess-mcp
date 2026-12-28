@@ -12,9 +12,7 @@
     clippy::format_collect
 )]
 
-#[path = "../m3_9_common/mod.rs"]
-pub mod c9;
-
+pub(crate) use crate::m3_9_common as c9;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

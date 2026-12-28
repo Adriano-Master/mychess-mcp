@@ -16,9 +16,7 @@
     clippy::float_cmp
 )]
 
-#[path = "../m2_4_common/mod.rs"]
-pub mod common;
-
+pub(crate) use crate::common;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 

@@ -12,9 +12,7 @@
     clippy::format_push_string
 )]
 
-#[path = "../m5_2_gui_common/mod.rs"]
-pub mod base;
-
+pub(crate) use crate::m5_2_gui_common as base;
 use std::fmt::Write as _;
 use std::path::Path;
 

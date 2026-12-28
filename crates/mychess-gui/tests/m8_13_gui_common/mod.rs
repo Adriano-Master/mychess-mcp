@@ -18,7 +18,7 @@ use mychess_gui::Message;
 use mychess_gui::windows::layout::PaneKind;
 use mychess_online::models::ArenaInfo;
 
-use super::common::Rig;
+use crate::common::Rig;
 
 pub const SIZE: Size = Size::new(1400.0, 900.0);
 pub const ARENA: &str = "AbCdEfGh";

@@ -11,11 +11,8 @@
     clippy::assert_is_empty
 )]
 
-#[path = "../m3_4c_common/mod.rs"]
-pub mod c;
-#[path = "../render_common/mod.rs"]
-pub mod render;
-
+pub(crate) use crate::m3_4c_common as c;
+pub(crate) use crate::render_common as render;
 use std::path::{Path, PathBuf};
 
 pub use c::{Rig, command, key_units, named, plain, slot, with};

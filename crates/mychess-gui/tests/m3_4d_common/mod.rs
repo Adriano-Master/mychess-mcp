@@ -11,9 +11,7 @@
     clippy::assert_is_empty
 )]
 
-#[path = "../m3_4c_common/mod.rs"]
-pub mod c;
-
+pub(crate) use crate::m3_4c_common as c;
 use iced::{Point, Rectangle, Settings, Size, widget};
 use iced_test::Simulator;
 use iced_test::core::{Event, mouse};

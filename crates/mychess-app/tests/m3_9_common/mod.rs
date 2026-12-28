@@ -12,9 +12,7 @@
     clippy::format_collect
 )]
 
-#[path = "../m3_8_common/mod.rs"]
-pub mod c;
-
+pub(crate) use crate::m3_8_common as c;
 use std::path::{Path, PathBuf};
 
 pub use c::{Rig, game, games, games_on_disk, make_si4, pick_of, white_of, write};

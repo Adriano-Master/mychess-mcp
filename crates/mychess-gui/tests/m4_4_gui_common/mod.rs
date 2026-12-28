@@ -15,8 +15,7 @@
     clippy::assert_is_empty
 )]
 
-#[path = "../m2_4_common/mod.rs"]
-pub mod common;
+pub(crate) use crate::common;
 
 use std::ops::RangeInclusive;
 

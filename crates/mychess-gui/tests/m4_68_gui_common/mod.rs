@@ -18,8 +18,7 @@
     clippy::too_many_lines
 )]
 
-#[path = "../m4_4_gui_common/mod.rs"]
-pub mod base;
+pub(crate) use crate::m4_4_gui_common as base;
 
 pub use base::common::fingerprint;
 pub use base::*;

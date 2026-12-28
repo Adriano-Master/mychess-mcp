@@ -15,9 +15,7 @@
     clippy::assigning_clones
 )]
 
-#[path = "../m2_4_common/mod.rs"]
-pub mod common;
-
+pub(crate) use crate::common;
 pub use common::{Rig, ch, command, command_shift, fingerprint, named, plain};
 use iced::{Point, Settings, Size};
 use iced_test::Simulator;

@@ -11,9 +11,7 @@
     clippy::format_push_string
 )]
 
-#[path = "../m3_4c_common/mod.rs"]
-pub mod c;
-
+pub(crate) use crate::m3_4c_common as c;
 use std::path::{Path, PathBuf};
 
 pub use c::{G, Rig, l, make_si4, numbered, pgn, sel, write};

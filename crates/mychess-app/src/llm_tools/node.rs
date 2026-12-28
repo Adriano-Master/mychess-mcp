@@ -115,7 +115,7 @@ fn no_studies() -> ToolError {
 ///
 /// `invalid_arguments` when more than one source is given, `not_configured`
 /// without a studies folder, and whatever [`resolve_node`] or
-/// [`position::resolve`](super::position::resolve) give.
+/// [`position::resolve`] give.
 pub(super) fn resolve_ref_blocking(
     studies: Option<&StudyStore>,
     fen: Option<&str>,
@@ -160,7 +160,7 @@ pub(super) async fn resolve_ref(
 /// # Errors
 ///
 /// As [`resolve_ref`], plus whatever
-/// [`position::describe`](super::position::describe) gives.
+/// [`position::describe`] gives.
 pub(super) async fn describe(
     ctx: &ToolContext,
     params: &position::PositionDescribeParams,
