@@ -17,6 +17,7 @@ mod fonts;
 pub mod host;
 pub mod i18n;
 pub mod keymap;
+pub mod logging;
 mod photo;
 mod platform;
 mod player_photos;

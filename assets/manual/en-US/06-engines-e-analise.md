@@ -194,6 +194,8 @@ The assistant also **searches the databases you have open** (the eight slots and
 
 The assistant also **names the opening** and **reads the tablebases**. Ask "which opening is this?" and it answers with the ECO code, the name, the moves of the line of the ECO file and the move with which your game goes past the end of that line (`opening_identify`); with no ECO file configured (in **Files > ECO file**), it says there is no book. In an endgame, ask "is this won?" and it gives the theoretical result of the position and of every legal move, best first (`endgame_probe`). Its `dtz` counts half moves to the next capture or pawn move, **not** moves to mate; the assistant reads the same Syzygy tables as the tablebase panel, and only asks the online tablebase if you turned that option on.
 
+The assistant also **writes studies**: PGN files in the `MyChess/Studies` folder, with one chapter per game. Ask "make a study of this game" or "build a study of the Najdorf" and it creates the study (`study_create`), lists the ones that exist (`study_list`), reads one of them (`study_get`), adds chapters — from scratch, from a position, from a game of an open database or from a PGN (`chapter_create`) —, writes moves and variations (`chapter_add_moves`), writes comments, annotation symbols, arrows and marked squares (`chapter_annotate`) and renames, moves or deletes chapters (`chapter_edit`). A study is an ordinary PGN: open it with **File > Open** to see the result. Every write is atomic, keeps the previous version in a `.bak` file and checks the revision of the file, so a change of yours is never wiped out. Chapters written by the panel carry the tag `Annotator "MyChess Assistant"`. It can also **review a whole game** with the engine (`game_review`): it classes every move, works out the accuracy of each color, points at the decisive moments and, if you ask, writes all of it into a study chapter; the review runs in the background and it follows the work with `job_status` (or gives up with `job_cancel`). Without a `MyChess` folder (when it could not be created, for instance) the study tools say they are not configured; exporting a study to another folder (`study_export`) exists only in the MCP server, not in the panel — see [LLMs and MCP](15-llms-e-mcp.md).
+
 Before the first question you have to choose a model. While nothing is configured, the panel shows an invitation in place of the text field. Click **Configure** and follow one of the paths below.
 
 ### Using a local model (Ollama)
@@ -267,7 +269,7 @@ Like the engines and the tablebases, the assistant is blocked during a game on L
 - Write the lines and evaluations of the engine to the game on its own (it names them in the text; you may ask it to add them).
 - Keep conversations: the conversation exists only while the program is open and cannot be saved, reopened or exported.
 - Show the answer while it is being written: the text appears whole when the model finishes.
-- Consult the studies (the databases you have open and the tablebases, it does read). Of the internet, it only reaches the online tablebase, and only if you turned that option on.
+- Reach the internet: apart from the online tablebase, and only if you turned that option on, it asks nothing outside your computer.
 - Play games with you.
 
 ## Limits
@@ -283,3 +285,4 @@ Like the engines and the tablebases, the assistant is blocked during a game on L
 - [Training](08-treinar.md)
 - [Keyboard shortcuts](12-atalhos-de-teclado.md)
 - [Frequently asked questions and troubleshooting](13-perguntas-frequentes.md)
+- [LLMs and MCP](15-llms-e-mcp.md)

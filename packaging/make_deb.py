@@ -3,7 +3,8 @@
 
 Usage: make_deb.py TREE OUTPUT --version V [--libc-min 2.39] [--arch amd64]
 
-TREE holds the files as they will be installed (`usr/bin/mychess`, `usr/share/...`).
+TREE holds the files as they will be installed (`usr/bin/mychess`,
+`usr/bin/mychess-mcp`, `usr/share/...`).
 Layout: `debian-binary` ("2.0"), `control.tar.xz` (control, md5sums) and
 `data.tar.xz`. Reproducible (sorted entries, fixed dates and owners). Needs no
 dpkg, fakeroot or root. The `postinst`/`postrm` are not needed: dpkg triggers
@@ -48,7 +49,8 @@ def walk(tree):
 
 
 def file_mode(rel, is_dir):
-    if is_dir or rel == os.path.join("usr", "bin", "mychess"):
+    # Both programs are executable: the app and the MCP server (D4744).
+    if is_dir or os.path.dirname(rel) == os.path.join("usr", "bin"):
         return 0o755
     return 0o644
 

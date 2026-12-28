@@ -14,6 +14,7 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use mychess_app::llm_tools::export::WriteTarget;
 use mychess_app::llm_tools::{ErrorCode, ToolError};
 
 /// Longest path text accepted from the client, in characters.
@@ -376,6 +377,34 @@ impl Sandbox {
         }
         path.file_name()
             .map_or_else(|| "<path>".to_owned(), |n| n.to_string_lossy().into_owned())
+    }
+}
+
+/// Extensions `study_export` may write: a study leaves MyChess as plain PGN,
+/// so the compressed kind the sandbox reads is not offered here.
+pub const PGN_EXTENSIONS: &[&str] = &["pgn"];
+
+/// The sandbox as the write target of the tools (D4706): it resolves the path
+/// a client wrote inside a write root and shows it with its root alias
+/// (D4707). This is the only way `study_export` reaches the file system.
+#[derive(Debug, Clone)]
+pub struct SandboxWriteTarget(Sandbox);
+
+impl SandboxWriteTarget {
+    /// A target over `sandbox`.
+    #[must_use]
+    pub fn new(sandbox: Sandbox) -> SandboxWriteTarget {
+        SandboxWriteTarget(sandbox)
+    }
+}
+
+impl WriteTarget for SandboxWriteTarget {
+    fn resolve(&self, input: &str) -> Result<PathBuf, ToolError> {
+        self.0.resolve_write(input, PGN_EXTENSIONS)
+    }
+
+    fn display(&self, path: &Path) -> String {
+        self.0.display(path)
     }
 }
 

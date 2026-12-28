@@ -18,7 +18,7 @@ use tokio::task::AbortHandle;
 
 use super::error::AssistantError;
 use super::prefs::AssistantPreset;
-use crate::llm_tools::{EnginePool, ResultSets};
+use crate::llm_tools::{EnginePool, Jobs, ResultSets};
 use crate::online::TokenStorePref;
 
 /// An API key typed by the user. `Debug` and `Display` hide the value and
@@ -91,6 +91,9 @@ struct Inner {
     /// a `result_id` has to survive until the next turn, which is how
     /// `db_results` and `within` are meant to be used.
     result_sets: ResultSets,
+    /// The jobs of `game_review` (D4725), here for the same reason as
+    /// `result_sets`: a `job_id` has to survive until the next turn.
+    jobs: Jobs,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -173,6 +176,13 @@ impl AssistantHandle {
         &self.0.result_sets
     }
 
+    /// The jobs of `game_review`, shared by every batch of tool calls of
+    /// this handle.
+    #[must_use]
+    pub fn jobs(&self) -> &Jobs {
+        &self.0.jobs
+    }
+
     fn build(
         keyring: Arc<dyn TokenStore>,
         file: FileSource,
@@ -189,6 +199,7 @@ impl AssistantHandle {
             task: Mutex::new(None),
             pool,
             result_sets: ResultSets::new(),
+            jobs: Jobs::new(),
         }))
     }
 

@@ -21,7 +21,7 @@ pub const DESCRIBE_NAME: &str = "position_describe";
 pub const VALIDATE_NAME: &str = "moves_validate";
 
 /// Description of `position_describe` (at most 600 characters, D4735).
-pub const DESCRIBE_DESCRIPTION: &str = "Describe a chess position with verifiable facts: side to move, status (mate, stalemate, draw rules), all legal moves in SAN, an ASCII board, material balance in pawns (P1 N3 B3 R5 Q9) and game phase. Give a FEN, or moves from the start position (or from the FEN), or both. detail=\"full\" adds pawn structure and tactical motifs (pins, skewers, forks, discovered attacks, hanging pieces); it counts as evaluation help and is locked during an online game. Use it before making claims about a position.";
+pub const DESCRIBE_DESCRIPTION: &str = "Describe a chess position with verifiable facts: side to move, status (mate, stalemate, draw rules), all legal moves in SAN, an ASCII board, material balance in pawns (P1 N3 B3 R5 Q9) and game phase. Give a FEN, moves from the start position, or node for a line already in a study. detail=\"full\" adds pawn structure and tactical motifs (pins, skewers, forks, discovered attacks, hanging pieces); it counts as evaluation help and is locked during an online game. Use it before making claims about a position.";
 
 /// Description of `moves_validate` (at most 600 characters, D4735).
 pub const VALIDATE_DESCRIPTION: &str = "Check chess moves before using them. Give a list of moves (SAN or UCI) or PGN movetext like \"1.e4 e5 2.Nf3\", optionally from a FEN (default: the start position). Returns each move in canonical SAN and UCI with the FEN after it. An invalid move is not an error: valid=false, with its index, the reason and all legal moves at that point. Tolerant by default (0-0, e8Q, Nbd7); strict=true requires canonical SAN. At most 1000 moves; null moves are refused.";
@@ -53,6 +53,10 @@ pub struct PositionDescribeParams {
     /// Moves (SAN or UCI, tolerant) played from `fen` or from the start
     /// position, up to 1000. Needed for repetition detection.
     pub moves: Option<Vec<String>>,
+    /// A node of a study chapter, instead of `fen` and `moves`: the position
+    /// its line reaches. Excludes `fen` and `moves`.
+    #[serde(default)]
+    pub node: Option<super::node::NodeRef>,
     /// "basic" (default) or "full" (structure and tactical motifs).
     pub detail: Option<Detail>,
 }
@@ -374,11 +378,11 @@ fn invalid_fen(error: &FenError) -> ToolError {
 }
 
 /// A position with the hashes of the ones before it.
-struct Played {
-    pos: Position,
-    history: Vec<ZobristHash>,
+pub(super) struct Played {
+    pub pos: Position,
+    pub history: Vec<ZobristHash>,
     /// The moves played from the start position.
-    moves: Vec<Move>,
+    pub moves: Vec<Move>,
 }
 
 pub(super) fn start_position(fen: Option<&str>) -> Result<Position, ToolError> {
@@ -575,6 +579,44 @@ pub(super) fn resolve(fen: Option<&str>, moves: &[String]) -> Result<Resolved, T
     })
 }
 
+/// Plays moves that are already parsed, as a study tree holds them, and
+/// gives the position they reach with its status. The repetition history is
+/// collected on the way, so a line that repeats is reported as such.
+///
+/// # Errors
+///
+/// `corrupt_file` when a move of the line is refused by the position it sits
+/// in, which only a hand-edited file can cause.
+pub(super) fn play_validated(
+    start: Position,
+    moves: &[Move],
+) -> Result<(Played, Option<(Position, Move)>), ToolError> {
+    let mut pos = start;
+    let mut history = Vec::with_capacity(moves.len());
+    let mut last = None;
+    for mv in moves {
+        history.push(pos.zobrist());
+        let before = pos.clone();
+        pos.play(*mv).map_err(|error| {
+            tracing::warn!(%error, "a move of a study chapter is not playable in its position");
+            ToolError::new(
+                ErrorCode::CorruptFile,
+                "This chapter cannot be read: a move of the line is not playable.",
+            )
+            .with_hint("Read it with study_get, or open the .pgn file to repair it.")
+        })?;
+        last = Some((before, *mv));
+    }
+    Ok((
+        Played {
+            pos,
+            history,
+            moves: moves.to_vec(),
+        },
+        last,
+    ))
+}
+
 /// Reads the candidate moves of a search (SAN or UCI, tolerant) in `pos`,
 /// refusing the first bad one with `illegal_move`. Duplicates are dropped.
 ///
@@ -767,12 +809,45 @@ fn motifs(pos: &Position, last: Option<&(Position, Move)>) -> Motifs {
 /// `invalid_position` for a bad FEN, `illegal_move` when `moves` cannot be
 /// played, `limit_exceeded` above 1000 moves.
 pub fn describe(params: &PositionDescribeParams) -> Result<PositionDescription, CallError> {
+    if params.node.is_some() {
+        return Err(ToolError::new(
+            ErrorCode::NotConfigured,
+            "`node` names a position inside a study, which this call cannot reach.",
+        )
+        .with_hint("Give fen and/or moves, or call the tool through a host with a studies folder.")
+        .into());
+    }
     let start = start_position(params.fen.as_deref())?;
     let moves = params.moves.as_deref().unwrap_or(&[]);
     let (played, last) = play_all(start, moves)?;
+    Ok(description_of(&played, last.as_ref(), params.detail))
+}
+
+/// `position_describe` with the host's studies folder, so a position can be
+/// a study `node` (D4752). Without a `node` it is [`describe`] itself.
+///
+/// # Errors
+///
+/// As [`describe`], plus `unknown_study`, `unknown_chapter`,
+/// `path_not_found`, `invalid_arguments` when the position is named twice,
+/// and `not_configured` without a studies folder.
+pub async fn describe_async(
+    ctx: &super::context::ToolContext,
+    params: &PositionDescribeParams,
+) -> Result<PositionDescription, CallError> {
+    super::node::describe(ctx, params).await
+}
+
+/// Builds the answer of `position_describe` from a line already played, so
+/// a `fen`/`moves` call and a `node` call describe a position the same way.
+pub(super) fn description_of(
+    played: &Played,
+    last: Option<&(Position, Move)>,
+    detail: Option<Detail>,
+) -> PositionDescription {
     let pos = &played.pos;
-    let full = params.detail == Some(Detail::Full);
-    Ok(PositionDescription {
+    let full = detail == Some(Detail::Full);
+    PositionDescription {
         fen: pos.fen(),
         side_to_move: pos.turn().into(),
         fullmove: pos.fullmove_number(),
@@ -791,8 +866,8 @@ pub fn describe(params: &PositionDescribeParams) -> Result<PositionDescription, 
             GamePhase::Endgame => Phase::Endgame,
         },
         structure: full.then(|| structure(pos)),
-        motifs: full.then(|| motifs(pos, last.as_ref())),
-    })
+        motifs: full.then(|| motifs(pos, last)),
+    }
 }
 
 impl PositionDescription {
@@ -1210,6 +1285,7 @@ mod tests {
         let d = describe(&PositionDescribeParams {
             fen: Some("4q1k1/8/8/8/4N3/8/8/4R1K1 w - - 0 1".to_owned()),
             moves: Some(vec!["Nc5".into()]),
+            node: None,
             detail: Some(Detail::Full),
         })
         .expect("describe");

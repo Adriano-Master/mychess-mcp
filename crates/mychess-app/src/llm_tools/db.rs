@@ -38,7 +38,9 @@ use serde::{Deserialize, Serialize};
 use super::catalog::{clip_chars, clip_summary};
 use super::context::ToolContext;
 use super::error::{ErrorCode, ToolError};
+use super::node::NodeRef;
 use crate::bases::{BaseError, SharedSource, open_read_only, si4_game_count};
+use crate::study::StudyStore;
 
 /// Name of `db_list`.
 pub const LIST_NAME: &str = "db_list";
@@ -74,7 +76,7 @@ pub const LIST_DESCRIPTION: &str = "List the chess databases this tool can read,
 pub const INFO_DESCRIPTION: &str = "Describe one database: how many games it holds, how many are marked deleted, its description and type, the range of dates, how the results split (White wins, draws, Black wins, no result) and its ten most frequent players and events. It reads the whole index of the base, so call it once per base, not before every search. Use db_list first for the base_id.";
 
 /// Description of `db_search_position` (at most 600 characters).
-pub const SEARCH_POSITION_DESCRIPTION: &str = "Find games that reach a position. Give the position as a FEN, or as moves from the start (or from the FEN), as position_describe takes it. match=\"exact\" (default) wants every piece on the same square, \"pawns\" every pawn, \"files\" the same pawn count per file, \"material\" only the material; the side to move and the piece counts always have to match. in_variations also searches variations, ignore_colors the position with the colours swapped. Each game comes with the ply where it matched.";
+pub const SEARCH_POSITION_DESCRIPTION: &str = "Find games that reach a position. Give the position as a FEN, as moves from the start, or as a study node, as position_describe takes it. match=\"exact\" (default) wants every piece on the same square, \"pawns\" every pawn, \"files\" the same pawn count per file, \"material\" only the material; the side to move and the piece counts always have to match. in_variations also searches variations, ignore_colors the position with the colours swapped. Each game comes with the ply where it matched.";
 
 /// Description of `db_search_moves` (at most 600 characters).
 pub const SEARCH_MOVES_DESCRIPTION: &str = "Find games that play a sequence of moves in a row, anywhere in the game, not only at the start. Give the moves in SAN; \"?\" stands for any move and cannot come first. side says whose move the first one must be, max_ply how late the sequence may start (20 keeps it to the opening), in_variations whether to look inside the variations too. Each game comes with the ply right after the first move of the list. Use db_search_position when you know the position itself.";
@@ -882,6 +884,10 @@ pub struct DbSearchPositionParams {
     /// to 1000.
     #[serde(default)]
     pub moves: Option<Vec<String>>,
+    /// A node of a study chapter, instead of `fen` and `moves`: the position
+    /// its line reaches. Excludes `fen` and `moves`.
+    #[serde(default)]
+    pub node: Option<NodeRef>,
     /// What has to match: "exact" (default), "pawns", "files" or "material".
     #[serde(default, rename = "match")]
     pub match_kind: Option<PositionMatch>,
@@ -958,11 +964,17 @@ fn search_error(error: &SearchError) -> ToolError {
 pub fn search_position(
     bases: &[AllowedBase],
     sets: &ResultSets,
+    studies: Option<&StudyStore>,
     params: &DbSearchPositionParams,
 ) -> Result<SearchOutcome, ToolError> {
     let base = base_of(bases, &params.base)?;
     let moves = params.moves.as_deref().unwrap_or(&[]);
-    let resolved = super::position::resolve(params.fen.as_deref(), moves)?;
+    let resolved = super::node::resolve_ref_blocking(
+        studies,
+        params.fen.as_deref(),
+        moves,
+        params.node.as_ref(),
+    )?;
     let started = Instant::now();
     let source = base.source()?;
     let mut guard = source.lock();
@@ -2503,12 +2515,13 @@ pub async fn search_position_async(
     ctx: &ToolContext,
     params: &DbSearchPositionParams,
 ) -> Result<SearchOutcome, ToolError> {
-    let (bases, sets, params) = (
+    let (bases, sets, studies, params) = (
         ctx.bases_shared(),
         ctx.result_sets().clone(),
+        ctx.studies(),
         params.clone(),
     );
-    blocking(move || search_position(&bases, &sets, &params)).await
+    blocking(move || search_position(&bases, &sets, studies.as_ref(), &params)).await
 }
 
 /// [`profile`] off the async threads: it reads the whole base.

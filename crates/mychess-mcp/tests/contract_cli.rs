@@ -153,15 +153,15 @@ fn toolsets_position_serves_only_the_position_tools() {
 }
 
 #[test]
-fn toolsets_of_another_group_serve_no_tool_at_all() {
+fn toolsets_of_another_group_serve_only_that_group() {
     let scratch = tempfile::tempdir().expect("tempdir");
     let home = home_with_folders(scratch.path());
     let mut cmd = command(scratch.path());
-    cmd.arg("--home")
-        .arg(&home)
-        .args(["--toolsets", "study,review"]);
+    cmd.arg("--home").arg(&home).args(["--toolsets", "review"]);
     let mut s = Session::start(cmd);
-    assert_eq!(s.tool_names(), Vec::<String>::new());
+    let mut names = s.tool_names();
+    names.sort();
+    assert_eq!(names, ["game_review", "job_cancel", "job_status"]);
     s.send(&json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
         "params": {"name": "moves_validate", "arguments": {"moves": []}}}));
     let reply = s.response(5);
@@ -220,7 +220,11 @@ fn read_only_keeps_the_read_only_tools_and_is_reported_by_check() {
     let mut cmd = command(scratch.path());
     cmd.arg("--home").arg(&home).arg("--read-only");
     let mut s = Session::start(cmd);
-    assert_eq!(s.tool_names().len(), 17, "every tool so far only reads");
+    assert_eq!(
+        s.tool_names().len(),
+        22,
+        "the six tools that write a study are hidden"
+    );
     s.finish();
 
     let (code, out, _) = check(
@@ -364,7 +368,7 @@ fn the_server_mode_with_a_config_problem_still_keeps_stdout_json_only() {
         .arg("--syzygy-dir")
         .arg(scratch.path().join("no-syzygy"));
     let mut s = Session::start(cmd);
-    assert_eq!(s.tool_names().len(), 17);
+    assert_eq!(s.tool_names().len(), 28);
     s.send(&json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
         "params": {"name": "moves_validate", "arguments": {"moves": ["e4"]}}}));
     assert_eq!(s.response(6)["result"]["isError"], false);
@@ -416,16 +420,19 @@ fn an_unwritable_log_file_does_not_stop_the_server_or_pollute_stdout() {
 }
 
 #[test]
-fn check_with_zero_exposed_tools_prints_the_reason_and_exits_one() {
+fn check_of_one_group_lists_only_its_tools_and_exits_zero() {
     let scratch = tempfile::tempdir().expect("tempdir");
     let home = home_with_folders(scratch.path());
     let (code, out, err) = check(
         scratch.path(),
-        &["--home", &home.to_string_lossy(), "--toolsets", "study"],
+        &["--home", &home.to_string_lossy(), "--toolsets", "review"],
     );
-    assert_eq!(code, 1, "{out}\n{err}");
-    assert!(out.contains("no tool is exposed"), "{out}");
-    assert!(out.contains("PROBLEMS FOUND"), "{out}");
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(
+        out.contains("Tools exposed (3 of 28): game_review, job_status, job_cancel"),
+        "{out}"
+    );
+    assert!(!out.contains("no tool is exposed"), "{out}");
 }
 
 #[test]
@@ -438,7 +445,7 @@ fn the_server_with_a_log_file_that_is_a_folder_still_serves_and_warns_on_stderr(
         .arg("--log-file")
         .arg(scratch.path());
     let mut s = Session::start(cmd);
-    assert_eq!(s.tool_names().len(), 17);
+    assert_eq!(s.tool_names().len(), 28);
     s.send(&json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
         "params": {"name": "moves_validate", "arguments": {"moves": ["e4"]}}}));
     assert_eq!(s.response(7)["result"]["isError"], false);

@@ -149,6 +149,9 @@ impl AppState {
     }
 
     fn start_begin(&mut self, info: StartInfo, effects: &mut Vec<Effect>) {
+        // Kept for the whole run: the welcome closes, the folder stays (the
+        // study tools of the assistant live in `<root>/Studies`, D5047).
+        self.start.root.clone_from(&info.root);
         if let Some(warning) = info.warnings.first() {
             self.notice = Some(AppNotice::Start(StartNotice::from(warning)));
         }

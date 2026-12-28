@@ -10,7 +10,9 @@
 #   packaging/build-dist.sh sums       # rewrites SHA256SUMS.txt of the Linux folder
 #
 # One target per run (the link with fat LTO needs a lot of RAM). The Linux
-# packages go to $OUT (default target/dist, NOT the versioned dist/). They do
+# packages go to $OUT (default target/dist, NOT the versioned dist/). Every
+# package carries two programs: mychess (the app) and mychess-mcp (the MCP
+# server for LLM clients, D4744). They do
 # not carry the Stockfish engine (the program downloads it on request, see
 # crates/mychess-app/src/engine_download); they carry the seeds: an example
 # database and an opening book. See packaging/README.md. Environment:
@@ -54,8 +56,8 @@ TPL="$ROOT/packaging/templates"
 
 die() { echo "build-dist: $*" >&2; exit 1; }
 
-stage() { # stage <os-label> <exe-path> <exe-name> <triple>
-  local label="$1" exe="$2" exe_name="$3" triple="$4"
+stage() { # stage <os-label> <exe-path> <exe-name> <triple> [mcp-path] [mcp-name]
+  local label="$1" exe="$2" exe_name="$3" triple="$4" mcp="${5:-}" mcp_name="${6:-}"
   local name="MyChess-$VERSION-$label"
   local dir="$WORK/stage-$label/$name"
   [ -f "$exe" ] || die "binary not found: $exe"
@@ -67,6 +69,12 @@ stage() { # stage <os-label> <exe-path> <exe-name> <triple>
   mkdir -p "$dir/MyChess/Databases" "$dir/MyChess/Engine" "$dir/MyChess/Books"
   cp "$exe" "$dir/$exe_name"
   chmod 755 "$dir/$exe_name"
+  # The MCP server for LLM clients, next to the program (D4744).
+  if [ -n "$mcp" ]; then
+    [ -f "$mcp" ] || die "MCP binary not found: $mcp"
+    cp "$mcp" "$dir/$mcp_name"
+    chmod 755 "$dir/$mcp_name"
+  fi
   : > "$dir/portable.flag"
   for b in Capablanca Carlsen; do
     for ext in si4 sg4 sn4; do
@@ -138,22 +146,25 @@ build_pinned_glibc() {
   # older glibc stubs do not have. They are not ours and are resolved at run
   # time against the libasound.so.2 of the machine that runs the program.
   RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-L$libdir -C link-arg=-Wl,--allow-shlib-undefined" \
-    cargo zigbuild --locked --profile dist --target "$LINUX_TRIPLE.$LINUX_GLIBC" -p mychess-gui
+    cargo zigbuild --locked --profile dist --target "$LINUX_TRIPLE.$LINUX_GLIBC" -p mychess-gui -p mychess-mcp
 }
 
 # Builds the program (unless SKIP_BUILD=1) and the flat folder of the Linux
 # package; prints the folder. The deb and the AppImage are derived from it.
 stage_linux() {
   export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target/rel}"
-  local exe
+  local exe mcp
   if [ -n "${LINUX_GLIBC:-}" ]; then
     exe="$CARGO_TARGET_DIR/$LINUX_TRIPLE/dist/mychess"
+    mcp="$CARGO_TARGET_DIR/$LINUX_TRIPLE/dist/mychess-mcp"
     [ "${SKIP_BUILD:-0}" = 1 ] || build_pinned_glibc
   else
     exe="$CARGO_TARGET_DIR/dist/mychess"
-    [ "${SKIP_BUILD:-0}" = 1 ] || cargo build --locked --profile dist -p mychess-gui
+    mcp="$CARGO_TARGET_DIR/dist/mychess-mcp"
+    [ "${SKIP_BUILD:-0}" = 1 ] || cargo build --locked --profile dist -p mychess-gui -p mychess-mcp
   fi
   [ -f "$exe" ] || die "binary not found: $exe"
+  [ -f "$mcp" ] || die "binary not found: $mcp"
   [ -f "$SEEDS_DIR/manifest.toml" ] || make_seeds >&2
   local name="MyChess-$VERSION-linux-x86_64"
   local dir="$WORK/stage-linux-x86_64/$name"
@@ -161,6 +172,9 @@ stage_linux() {
   mkdir -p "$dir/share/mychess"
   cp "$exe" "$dir/mychess"
   chmod 755 "$dir/mychess"
+  # The MCP server for LLM clients, next to the program (D4744).
+  cp "$mcp" "$dir/mychess-mcp"
+  chmod 755 "$dir/mychess-mcp"
   # desktop-integration.sh + share/ (launcher, MIME types, icons): D4041-D4046.
   python3 -I "$ROOT/packaging/linux/stage_desktop.py" "$dir"
   cp -al "$SEEDS_DIR" "$dir/share/mychess/seeds" 2>/dev/null || cp -a "$SEEDS_DIR" "$dir/share/mychess/seeds"
@@ -217,15 +231,17 @@ case "${1:-}" in
     if [ "${NATIVE_WINDOWS:-0}" = 1 ]; then
       WIN_TARGET="$(rustc -vV | sed -n 's/^host: //p')"
       exe="$CARGO_TARGET_DIR/dist/mychess.exe"
-      [ "${SKIP_BUILD:-0}" = 1 ] || cargo build --locked --profile dist -p mychess-gui
+      mcp="$CARGO_TARGET_DIR/dist/mychess-mcp.exe"
+      [ "${SKIP_BUILD:-0}" = 1 ] || cargo build --locked --profile dist -p mychess-gui -p mychess-mcp
     else
       exe="$CARGO_TARGET_DIR/$WIN_TARGET/dist/mychess.exe"
+      mcp="$CARGO_TARGET_DIR/$WIN_TARGET/dist/mychess-mcp.exe"
       if [ "${SKIP_BUILD:-0}" != 1 ]; then
         rustup target add "$WIN_TARGET"
-        cargo zigbuild --locked --profile dist --target "$WIN_TARGET" -p mychess-gui
+        cargo zigbuild --locked --profile dist --target "$WIN_TARGET" -p mychess-gui -p mychess-mcp
       fi
     fi
-    stagedir="$(stage windows-x86_64 "$exe" mychess.exe "$WIN_TARGET" | tail -1)"
+    stagedir="$(stage windows-x86_64 "$exe" mychess.exe "$WIN_TARGET" "$mcp" mychess-mcp.exe | tail -1)"
     out="$DIST/MyChess-$VERSION-windows-x86_64.zip"
     python3 -I "$ROOT/packaging/pack.py" zip "$stagedir" "$out"
     ;;

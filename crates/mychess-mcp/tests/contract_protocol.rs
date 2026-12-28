@@ -98,18 +98,48 @@ async fn every_tool_follows_the_conventions_of_section_6_1() {
         assert_eq!(tool["inputSchema"]["type"], "object", "{name}");
         assert_eq!(tool["outputSchema"]["type"], "object", "{name}");
         assert!(tool["outputSchema"]["properties"].is_object(), "{name}");
-        // Annotations of table 6.2: RO + I, never open-world.
+        // Annotations of table 6.2. The default is RO + I; the exceptions
+        // are listed here, so a new tool with the wrong hints fails.
         let a = &tool["annotations"];
-        assert_eq!(a["readOnlyHint"], true, "{name}");
+        // The tools that write a study or a file are not read-only.
+        // `engine_analyze` is here because of `insert` (D4723): table 6.2
+        // annotates it RO "without insert", and an MCP annotation cannot say
+        // "only sometimes", so the hint has to be the careful one.
+        let writes = [
+            "study_create",
+            "chapter_create",
+            "chapter_add_moves",
+            "chapter_annotate",
+            "chapter_edit",
+            "study_export",
+            "engine_analyze",
+            // `game_review` is here because of `write` (D4724), for the same
+            // reason as `engine_analyze.insert`; `job_cancel` stops work the
+            // server is doing, which is no read either.
+            "game_review",
+            "job_cancel",
+        ];
+        assert_eq!(a["readOnlyHint"], !writes.contains(&name), "{name}");
         // Table 6.2 marks some tools RO only: `engine_analyze`, which
         // searches, and the searches of a base, which store a new result set
-        // on every call.
+        // on every call. Of the tools that write, only `chapter_annotate` is
+        // idempotent (writing the same annotation twice leaves the same
+        // text).
         let not_idempotent = [
             "engine_analyze",
             "db_search_header",
             "db_search_position",
             "db_search_moves",
             "db_search_pattern",
+            "study_create",
+            "chapter_create",
+            "chapter_add_moves",
+            "chapter_edit",
+            "study_export",
+            // A review starts a new job on every call, and `job_status`
+            // answers whatever the job has got to by then.
+            "game_review",
+            "job_status",
         ];
         assert_eq!(
             a["idempotentHint"],
@@ -117,7 +147,15 @@ async fn every_tool_follows_the_conventions_of_section_6_1() {
             "{name}"
         );
         assert_ne!(a["openWorldHint"], true, "{name}");
-        assert_ne!(a["destructiveHint"], true, "{name}");
+        // `chapter_edit` throws moves away and `study_export` replaces a file
+        // with `overwrite`; both keep a `.bak` or refuse without the flag.
+        let destructive = ["chapter_edit", "study_export"];
+        if destructive.contains(&name) {
+            assert_eq!(a["destructiveHint"], true, "{name}");
+        } else {
+            // Not set is as good as false here (the hint is optional).
+            assert_ne!(a["destructiveHint"], true, "{name}");
+        }
     }
     client.cancel().await.expect("cancel");
 }
@@ -327,12 +365,30 @@ async fn every_listed_tool_has_a_family_and_the_locked_ones_answer_online_lock()
         match rule {
             Rule::Free => {
                 let arguments = match name.as_str() {
-                    "engine_list" | "db_list" => json!({}),
+                    "engine_list" | "db_list" | "study_list" => json!({}),
                     "db_info" | "db_search_header" => json!({"base": "none"}),
                     "db_search_pattern" => json!({"base": "none", "preset": "iqp"}),
                     "player_profile" => json!({"base": "none", "name": "Nobody, N"}),
                     "db_results" => json!({"result_id": "none"}),
                     "db_get_game" => json!({"base": "none", "number": 1}),
+                    // The study tools are free of the lock; this server has
+                    // no studies folder, so they answer `not_configured`.
+                    "study_create" => json!({"name": "Nothing"}),
+                    "study_get" => json!({"study_id": "none"}),
+                    "chapter_create" => json!({"study_id": "none", "name": "One"}),
+                    "chapter_add_moves" => {
+                        json!({"study_id": "none", "chapter": 1, "after": [], "moves": ["e4"]})
+                    }
+                    "chapter_annotate" => json!({"study_id": "none", "chapter": 1,
+                        "annotations": [{"path": [], "comment": "x"}]}),
+                    "chapter_edit" => {
+                        json!({"study_id": "none", "chapter": 1, "op": "delete_chapter"})
+                    }
+                    "study_export" => json!({"study_id": "none", "to": "home:Studies/x.pgn"}),
+                    // No job exists on this server: both answer
+                    // `unknown_handle`, which the lock never turns into
+                    // `online_lock`.
+                    "job_status" | "job_cancel" => json!({"job_id": "none"}),
                     _ => json!({"moves": ["e4"]}),
                 };
                 let ok = call(&client, static_name, &arguments).await;

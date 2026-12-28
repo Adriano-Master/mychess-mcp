@@ -7,6 +7,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::{Parser, ValueEnum};
 use mychess_app::engines::{EngineDraft, EngineList, Protocol, RunDefaults, load_engine_list};
@@ -19,8 +20,9 @@ use mychess_app::start::{
     LayoutInputs, LayoutMode, LayoutWarning, config_dir as system_config_dir, detect_inputs,
     engine_folder, find_bundled_engines, is_writable_dir, resolve_layout,
 };
+use mychess_app::study::StudyStore;
 
-use crate::sandbox::{Sandbox, SandboxRoots};
+use crate::sandbox::{Sandbox, SandboxRoots, SandboxWriteTarget};
 
 /// Largest settings file read, in bytes.
 const MAX_SETTINGS_BYTES: u64 = 4 << 20;
@@ -485,7 +487,10 @@ impl Config {
     /// ceilings, a fresh pool (D4719, D4721), the databases found, the ECO
     /// file (read by the first call that needs it, D4729) and the Syzygy
     /// tables. The online tablebase is only offered with `--allow-network`
-    /// (D4730); nothing here touches the network.
+    /// (D4730); nothing here touches the network. The file sandbox goes in as
+    /// the write target of `study_export`, the only tool that writes outside
+    /// the studies folder (D4706), and the studies folder itself as the store
+    /// of the study tools (D4804).
     #[must_use]
     pub fn tool_context(&self) -> ToolContext {
         let defaults = RunDefaults {
@@ -508,7 +513,15 @@ impl Config {
             EnginePool::new(),
         )
         .with_databases(self.allowed_bases())
-        .with_tablebase(self.local_tables(), self.online_tables());
+        .with_tablebase(self.local_tables(), self.online_tables())
+        .with_write_target(Arc::new(SandboxWriteTarget::new(self.sandbox())))
+        .with_read_only(self.exposure.read_only);
+        // `Studies/` is created by the first tool that writes (D4705).
+        context = context.with_studies(
+            self.root
+                .as_ref()
+                .map(|root| StudyStore::new(root.join("Studies"))),
+        );
         if let Some(path) = &self.eco_file {
             context = context.with_eco(EcoHandle::from_file(path));
         }

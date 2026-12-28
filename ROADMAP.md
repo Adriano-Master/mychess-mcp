@@ -139,12 +139,13 @@ Syzygy reais, bancos grandes e o visual dos painéis. Veja o
 ## M10: Integração com LLMs (MCP)
 Um servidor MCP (`mychess-mcp`) para que assistentes de IA, como o Claude,
 usem o MyChess: criar estudos com lances validados e análise da engine,
-anotar partidas e buscar nos bancos. A fundação do servidor e o assistente
-dentro do app estão feitos; o resto está especificado.
+anotar partidas e buscar nos bancos. O servidor e o assistente dentro do app
+estão feitos e o binário `mychess-mcp` vem nos pacotes; falta o teste manual
+com os clientes reais (Claude Code e Claude Desktop) nas três plataformas.
 - [x] Fundação: servidor por stdio, configuração, segurança, descrição e validação de posições e lances
-- [ ] Estudos em PGN: criar, capítulos, lances, comentários, setas, exportar
-- [ ] Engine, tablebases e identificação de aberturas
-- [ ] Buscas nos bancos (somente leitura), árvore de aberturas, novidade e perfil de jogador
-- [ ] Revisão de partida com classificação dos lances, fluxos prontos (prompts) e manual
+- [x] Estudos em PGN: criar, capítulos, lances, comentários, setas, exportar
+- [x] Engine, tablebases e identificação de aberturas
+- [x] Buscas nos bancos (somente leitura), árvore de aberturas, novidade e perfil de jogador
+- [x] Revisão de partida com classificação dos lances, fluxos prontos (prompts) e manual
 - [x] Assistente dentro do MyChess: painel de chat com um modelo por API (Anthropic, OpenAI, OpenRouter) ou local (Ollama, LM Studio), que lê a partida aberta e insere variantes e comentários
 - [ ] Modo ao vivo com a janela do MyChess aberta (a decidir)

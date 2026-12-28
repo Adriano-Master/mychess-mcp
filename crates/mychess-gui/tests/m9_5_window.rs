@@ -54,18 +54,18 @@ fn f1_opens_the_manual_instead_of_the_about_box_and_toggles_it() {
 }
 
 #[test]
-fn the_index_lists_the_fifteen_chapters_with_their_titles() {
+fn the_index_lists_the_sixteen_chapters_with_their_titles() {
     let mut rig = Rig::pt();
     rig.open();
-    for chapter in 0..15 {
+    for chapter in 0..16 {
         assert!(
             has_id(&rig, &chapter_entry_id(chapter)),
             "chapter {chapter}"
         );
     }
-    assert!(!has_id(&rig, &chapter_entry_id(15)));
+    assert!(!has_id(&rig, &chapter_entry_id(16)));
     let index = rig.shell.app.manual().index().unwrap();
-    assert_eq!(index.len(), 15);
+    assert_eq!(index.len(), 16);
     assert_eq!(index.title(4), Some("Buscas"));
     assert_eq!(index.title(12), Some("Atalhos de teclado"));
     let mut sim = rig.sim(1300.0, 900.0);

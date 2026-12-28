@@ -148,6 +148,18 @@ The preferences file was damaged. MyChess kept a copy with the `.corrupt` extens
 
 Check that no dialog is open and that the focus is not in a text box. Some shortcuts (such as `Space`) only work outside text boxes. The complete list is in [Keyboard shortcuts](12-atalhos-de-teclado.md).
 
+### I want to see what happened inside (the log)
+
+MyChess writes a technical log (in English) of what is going on: warnings, errors, the tool calls of the assistant and the requests to the model. It normally goes to the terminal, which does not exist when you start the program from the desktop menu. To keep it in a file, start the program with `--log-file`:
+
+```sh
+mychess --log-file ~/mychess.log
+```
+
+The file restarts when it reaches 5 MB (the older half stays in `~/mychess.log.1`). Every tool call of the assistant becomes a line with the name, the result (`ok` or the code of the error) and the time in milliseconds. For more detail, add the `RUST_LOG` environment variable, for example `RUST_LOG=mychess_app=debug,mychess_llm=debug`.
+
+The log does **not** keep your API key, the text of the conversation or the content of the games: only tool names, codes, times and counts. It is useful to attach to a problem report.
+
 ## What MyChess does not do
 
 - **Correspondence chess** (Xfcc, relays, e-mail): will not be implemented.

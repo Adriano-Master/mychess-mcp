@@ -99,6 +99,10 @@ async fn discover_gives_instructions_and_the_tool_list() {
     assert_eq!(
         names,
         [
+            "chapter_add_moves",
+            "chapter_annotate",
+            "chapter_create",
+            "chapter_edit",
             "db_get_game",
             "db_info",
             "db_list",
@@ -110,27 +114,66 @@ async fn discover_gives_instructions_and_the_tool_list() {
             "endgame_probe",
             "engine_analyze",
             "engine_list",
+            "game_review",
+            "job_cancel",
+            "job_status",
             "moves_validate",
             "opening_explore",
             "opening_identify",
             "opening_novelty",
             "player_profile",
-            "position_describe"
+            "position_describe",
+            "study_create",
+            "study_export",
+            "study_get",
+            "study_list"
         ]
     );
     for tool in &tools {
         let description = tool.description.as_deref().expect("description");
         assert!(description.chars().count() <= 600, "{}", tool.name);
         let annotations = tool.annotations.as_ref().expect("annotations");
-        assert_eq!(annotations.read_only_hint, Some(true), "{}", tool.name);
+        // The tools that write a study or a file are not read-only (6.2).
+        // `engine_analyze` is here because of `insert` (D4723): table 6.2
+        // annotates it RO "without insert", and an MCP annotation cannot say
+        // "only sometimes", so the hint has to be the careful one.
+        let writes = [
+            "study_create",
+            "chapter_create",
+            "chapter_add_moves",
+            "chapter_annotate",
+            "chapter_edit",
+            "study_export",
+            "engine_analyze",
+            // `game_review` writes with `write` (D4724), as
+            // `engine_analyze` does with `insert`; `job_cancel` stops work.
+            "game_review",
+            "job_cancel",
+        ];
+        assert_eq!(
+            annotations.read_only_hint,
+            Some(!writes.contains(&tool.name.as_ref())),
+            "{}",
+            tool.name
+        );
         // Table 6.2 marks `engine_analyze` and the searches of a base RO
         // only: one searches, the others store a new result set every time.
+        // Of the tools that write, only `chapter_annotate` is idempotent.
         let not_idempotent = [
             "engine_analyze",
             "db_search_header",
             "db_search_position",
             "db_search_moves",
             "db_search_pattern",
+            "study_create",
+            "chapter_create",
+            "chapter_add_moves",
+            "chapter_edit",
+            "study_export",
+            // A review starts a new job every time, and `job_status` answers
+            // whatever the job has got to by then.
+            "game_review",
+            "job_status",
         ];
         assert_eq!(
             annotations.idempotent_hint,
@@ -370,16 +413,24 @@ async fn toolsets_and_read_only_filter_the_list_and_the_calls() {
     assert_eq!(client.list_all_tools().await.expect("list").len(), 9);
     client.cancel().await.expect("cancel");
 
-    // A group whose tools are not written yet serves nothing at all.
+    // Another group serves its own tools and nothing else.
     let other_group = Config {
         exposure: Exposure {
-            toolsets: vec![Group::Study],
+            toolsets: vec![Group::Review],
             read_only: false,
         },
         ..Config::default()
     };
     let client = connect(&other_group, true).await;
-    assert_eq!(client.list_all_tools().await.expect("list").len(), 0);
+    let mut names: Vec<String> = client
+        .list_all_tools()
+        .await
+        .expect("list")
+        .into_iter()
+        .map(|tool| tool.name.into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["game_review", "job_cancel", "job_status"]);
     let error = client
         .call_tool(
             CallToolRequestParams::new("moves_validate")
@@ -389,7 +440,7 @@ async fn toolsets_and_read_only_filter_the_list_and_the_calls() {
     assert!(error.is_err(), "a hidden tool cannot be called: {error:?}");
     client.cancel().await.expect("cancel");
 
-    // `--read-only` hides only the tools that write; every tool so far reads.
+    // `--read-only` hides the six tools that write a study or a file.
     let read_only = Config {
         exposure: Exposure {
             toolsets: vec![],
@@ -398,7 +449,26 @@ async fn toolsets_and_read_only_filter_the_list_and_the_calls() {
         ..Config::default()
     };
     let client = connect(&read_only, true).await;
-    assert_eq!(client.list_all_tools().await.expect("list").len(), 17);
+    let names: Vec<String> = client
+        .list_all_tools()
+        .await
+        .expect("list")
+        .iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    assert_eq!(names.len(), 22);
+    for hidden in [
+        "study_create",
+        "chapter_create",
+        "chapter_add_moves",
+        "chapter_annotate",
+        "chapter_edit",
+        "study_export",
+    ] {
+        assert!(!names.contains(&hidden.to_owned()), "{hidden} is listed");
+    }
+    assert!(names.contains(&"study_list".to_owned()));
+    assert!(names.contains(&"study_get".to_owned()));
     client.cancel().await.expect("cancel");
 }
 

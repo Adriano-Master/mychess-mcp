@@ -5,6 +5,7 @@
 //! [`perform`] and must not be sent by the front-end.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use mychess_llm::{ChatRequest, ChatResponse, OpenAiTokenField, ProviderOptions, ToolDef, Turn};
 use serde_json::Value;
@@ -20,6 +21,7 @@ use crate::llm_tools::{
 };
 use crate::message::Message;
 use crate::online::TokenStorePref;
+use crate::study::StudyStore;
 
 /// What the assistant did with a tool call, ready for the model and for the
 /// panel.
@@ -312,6 +314,11 @@ pub struct EngineSetup {
     /// The online tablebase, only when the user turned it on: the same
     /// client and cache as the panel (D4730).
     pub online_tables: Option<OnlineTables>,
+    /// The studies folder (`<MyChess>/Studies`), when the launch found a
+    /// MyChess folder: the study tools write there (D5047). A path and not a
+    /// [`StudyStore`], because an `Effect` is `PartialEq` and the store is
+    /// built in `perform`; building it touches no disk either way.
+    pub studies: Option<PathBuf>,
 }
 
 impl EngineSetup {
@@ -336,6 +343,10 @@ impl EngineSetup {
         )
         .with_databases(self.bases.clone())
         .with_result_sets(handle.result_sets().clone())
+        .with_jobs(handle.jobs().clone())
+        .with_studies(self.studies.clone().map(StudyStore::new))
+        // The panel is not the MCP server: a chapter it writes says so.
+        .with_annotator("MyChess Assistant")
         .with_tablebase(self.tables.clone(), self.online_tables.clone());
         match &self.eco {
             Some(eco) => context.with_eco(eco.clone()),
@@ -473,6 +484,12 @@ pub fn error_report(error: &ToolError) -> ToolReport {
     }
 }
 
+/// How a call ended, for the log: `ok` or the code of the error. Nothing
+/// else of the report may be logged (D5048).
+pub(crate) fn log_label(report: &ToolReport) -> &'static str {
+    report.code.map_or("ok", ErrorCode::as_str)
+}
+
 /// The report of a finished tool call.
 #[must_use]
 pub fn report_of(result: Result<llm_tools::ToolOutput, CallError>) -> ToolReport {
@@ -590,7 +607,9 @@ async fn run_tools(
         let mut reports = Vec::with_capacity(jobs.len());
         for job in jobs {
             let index = job.index;
-            let report = if llm_tools::needs_context(&job.name) {
+            let name = job.name.clone();
+            let started = std::time::Instant::now();
+            let report = if llm_tools::needs_context(&job.name, &job.arguments) {
                 if ctx.is_none() {
                     let (setup, owner) = (setup.clone(), owner.clone());
                     ctx = tokio::task::spawn_blocking(move || setup.context(&owner))
@@ -612,6 +631,15 @@ async fn run_tools(
                     error_report(&ToolError::new(ErrorCode::Io, "the tool crashed"))
                 })
             };
+            // One line per call, as the MCP server writes (D4742, D5048):
+            // what ran, how it ended and how long it took. Never the
+            // arguments or the result, which carry the user's games.
+            tracing::info!(
+                tool = %name,
+                result = %log_label(&report),
+                ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                "tool call"
+            );
             reports.push((index, report));
         }
         reports
@@ -755,6 +783,17 @@ mod tests {
         let clipped = clip_result(long);
         assert!(clipped.len() <= MAX_RESULT_BYTES);
         assert!(clipped.ends_with("too long]"));
+    }
+
+    #[test]
+    fn the_log_label_is_ok_or_the_code() {
+        let ok = report_of(Ok(llm_tools::ToolOutput {
+            structured: json!({"ok": true}),
+            summary: "done".to_owned(),
+        }));
+        assert_eq!(log_label(&ok), "ok");
+        let failed = error_report(&ToolError::new(ErrorCode::NotConfigured, "no folder"));
+        assert_eq!(log_label(&failed), "not_configured");
     }
 
     #[test]

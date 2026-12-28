@@ -28,13 +28,15 @@ use super::catalog::clip_summary;
 use super::context::ToolContext;
 use super::db::{AllowedBase, GameRow};
 use super::error::{ErrorCode, ToolError};
+use super::node::NodeRef;
 use super::position::Side;
+use crate::study::StudyStore;
 
 /// Name of `opening_explore`.
 pub const EXPLORE_NAME: &str = "opening_explore";
 
 /// Description of `opening_explore` (at most 600 characters).
-pub const EXPLORE_DESCRIPTION: &str = "The opening tree of a database at one position: every move played from it, with how many games took it, its share, the score from the point of view of whoever is to move, the draw rate, the average rating, the performance and the average year. Give the position as a FEN or as moves, as position_describe takes it. best_games names the highest-rated games that reached it. Use db_search_position to list the games of one move instead.";
+pub const EXPLORE_DESCRIPTION: &str = "The opening tree of a database at one position: every move played from it, with how many games took it, its share, the score from the point of view of whoever is to move, the draw rate, the average rating, the performance and the average year. Give the position as a FEN, as moves, or as a study node, as position_describe takes it. best_games names the highest-rated games that reached it. Use db_search_position to list the games of one move instead.";
 
 /// How many moves a tree answers with when the call names no limit.
 pub const DEFAULT_TREE_MOVES: u32 = 12;
@@ -63,6 +65,10 @@ pub struct OpeningExploreParams {
     /// to 1000.
     #[serde(default)]
     pub moves: Option<Vec<String>>,
+    /// A node of a study chapter, instead of `fen` and `moves`: the position
+    /// its line reaches. Excludes `fen` and `moves`.
+    #[serde(default)]
+    pub node: Option<NodeRef>,
     /// How many moves to list, 1 to 40 (default 12), most played first.
     #[serde(default)]
     pub max_moves: Option<u32>,
@@ -228,11 +234,17 @@ fn limits(params: &OpeningExploreParams) -> (usize, u32) {
 pub fn explore(
     bases: &[AllowedBase],
     eco: Option<&EcoBook>,
+    studies: Option<&StudyStore>,
     params: &OpeningExploreParams,
 ) -> Result<OpeningTree, ToolError> {
     let base = super::db::base_of(bases, &params.base)?;
     let moves = params.moves.as_deref().unwrap_or(&[]);
-    let resolved = super::position::resolve(params.fen.as_deref(), moves)?;
+    let resolved = super::node::resolve_ref_blocking(
+        studies,
+        params.fen.as_deref(),
+        moves,
+        params.node.as_ref(),
+    )?;
     let (wanted, best) = limits(params);
     let started = Instant::now();
     let source = base.source()?;
@@ -346,7 +358,15 @@ pub async fn explore_async(
     // `ctx.eco()` reads the ECO file on the first call: it belongs in the
     // blocking task, not on a worker of the runtime.
     let (bases, ctx, params) = (ctx.bases_shared(), ctx.clone(), params.clone());
-    match tokio::task::spawn_blocking(move || explore(&bases, ctx.eco().as_deref(), &params)).await
+    match tokio::task::spawn_blocking(move || {
+        explore(
+            &bases,
+            ctx.eco().as_deref(),
+            ctx.studies().as_ref(),
+            &params,
+        )
+    })
+    .await
     {
         Ok(result) => result,
         Err(error) => {
@@ -760,7 +780,7 @@ pub async fn novelty_async(
 pub const IDENTIFY_NAME: &str = "opening_identify";
 
 /// Description of `opening_identify` (at most 600 characters).
-pub const IDENTIFY_DESCRIPTION: &str = "Name the opening of a position or of a line, from the ECO file the user configured: the code, the name, the moves of the ECO line and the half move where the line was matched. The line of an entry ends at the position it matches, so deviation is the move with which the given line goes past the book. Give the position as a FEN or as moves, as position_describe takes it; the deepest line of the book that the moves reach wins, transpositions included. A position no entry covers is an answer with no opening, not an error.";
+pub const IDENTIFY_DESCRIPTION: &str = "Name the opening of a position or of a line, from the ECO file the user configured: the code, the name, the moves of the ECO line and the half move where the line was matched. The line of an entry ends at the position it matches, so deviation is the move with which the given line goes past the book. Give the position as a FEN, as moves, or as a study node, as position_describe takes it; the deepest line of the book that the moves reach wins, transpositions included. A position no entry covers is an answer with no opening, not an error.";
 
 /// What `opening_identify` found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -835,6 +855,10 @@ pub struct OpeningIdentifyParams {
     /// to 1000. The deepest entry of the book they reach is the answer.
     #[serde(default)]
     pub moves: Option<Vec<String>>,
+    /// A node of a study chapter, instead of `fen` and `moves`: the position
+    /// its line reaches. Excludes `fen` and `moves`.
+    #[serde(default)]
+    pub node: Option<NodeRef>,
 }
 
 /// The game of a resolved position, to classify.
@@ -908,8 +932,16 @@ fn deviation_of(played: &[String], matched_ply: u32) -> Option<Deviation> {
 /// itself, and `not_configured` when no ECO file is configured.
 pub fn identify(
     eco: Option<&EcoBook>,
+    studies: Option<&StudyStore>,
     params: &OpeningIdentifyParams,
 ) -> Result<OpeningIdentification, ToolError> {
+    // The arguments are checked before the ECO file: a call that names the
+    // position twice is wrong whether or not a book is configured.
+    super::node::check_sources(
+        params.fen.as_deref(),
+        params.moves.as_deref().unwrap_or(&[]),
+        params.node.as_ref(),
+    )?;
     let Some(book) = eco else {
         return Err(ToolError::new(
             ErrorCode::NotConfigured,
@@ -920,7 +952,12 @@ pub fn identify(
         ));
     };
     let moves = params.moves.as_deref().unwrap_or(&[]);
-    let resolved = super::position::resolve(params.fen.as_deref(), moves)?;
+    let resolved = super::node::resolve_ref_blocking(
+        studies,
+        params.fen.as_deref(),
+        moves,
+        params.node.as_ref(),
+    )?;
     let game = game_of_line(&resolved);
     // `classify` is what `identify_opening` (M5-7) calls; the entry itself
     // is needed here, for the moves of the line.
@@ -955,7 +992,11 @@ pub async fn identify_async(
     params: &OpeningIdentifyParams,
 ) -> Result<OpeningIdentification, ToolError> {
     let (ctx, params) = (ctx.clone(), params.clone());
-    match tokio::task::spawn_blocking(move || identify(ctx.eco().as_deref(), &params)).await {
+    match tokio::task::spawn_blocking(move || {
+        identify(ctx.eco().as_deref(), ctx.studies().as_ref(), &params)
+    })
+    .await
+    {
         Ok(result) => result,
         Err(error) => {
             tracing::warn!(%error, "the opening identification crashed");

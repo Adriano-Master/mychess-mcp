@@ -127,8 +127,9 @@ programa; não funciona no AppImage, que é somente leitura.
 Najdorf, linha 6.Bg5). A associação de arquivos virá com o instalador (ainda não existe);
 por enquanto use "Abrir com" e escolha `mychess.exe`.
 
-Os dois pacotes trazem `LICENSE`, `LICENSES-THIRD-PARTY.txt`, `LICENSES-ASSETS.md`,
-`CREDITS.md` e `LEIA-ME.txt`.
+Os dois pacotes trazem, ao lado do programa, o servidor MCP `mychess-mcp`
+(veja [Usar com LLMs (MCP)](#usar-com-llms-mcp)), e ainda `LICENSE`,
+`LICENSES-THIRD-PARTY.txt`, `LICENSES-ASSETS.md`, `CREDITS.md` e `LEIA-ME.txt`.
 
 **Procedência e licença das bases** (inspecionadas antes de empacotar): as partidas
 vieram do autor do projeto; **a origem original não está documentada e nenhuma licença
@@ -192,6 +193,10 @@ Resumo por área; o detalhe e o grau de conclusão estão em
   LM Studio) ou por API (Anthropic, OpenAI, OpenRouter), que descreve
   posições, valida lances e insere variantes e comentários na partida
   aberta (desfazíveis). A chave fica no chaveiro do sistema.
+- **Servidor MCP:** o binário `mychess-mcp` expõe 28 ferramentas (posição,
+  engine, estudos, aberturas, finais, bancos e revisão da partida) e cinco
+  fluxos prontos a clientes de LLM como o Claude Code e o Claude Desktop, por
+  stdio, com caixa de areia de arquivos e modo somente leitura.
 - **Estatísticas:** tabela de torneio, estatísticas do filtro, gráficos de
   rating, rastreador de peças, localizador de jogadores, *spelling*.
 - **Aparência:** temas claro e escuro, cor de realce, peças SVG, menus em
@@ -275,10 +280,81 @@ preferências ficam na pasta de configuração do sistema.
   use `--portable`): as preferências, os dados e a pasta `MyChess` passam a ficar em
   `<pasta do executável>/MyChess/`. Se a pasta não for gravável, o programa avisa e
   volta ao modo normal. A variável `MYCHESS_HOME` troca a pasta pessoal.
-- **Linha de comando:** `mychess [--portable] [--no-tip] [ARQUIVO]...` abre até oito
+- **Linha de comando:** `mychess [--portable] [--no-tip] [--log-file ARQ] [ARQUIVO]...` abre até oito
   arquivos (bases `.si4`, PGN, `.epd`, livros `.bin`). `mychess --help` e `--version`
-  funcionam como esperado.
+  funcionam como esperado. `--log-file` grava o registro técnico num arquivo (recomeça
+  em 5 MB, com a metade velha em `<ARQ>.1`): uma linha por chamada de ferramenta do
+  assistente (nome, resultado, ms) e uma por requisição ao modelo (provedor, modelo,
+  status, tokens), sem chave, sem a conversa e sem o conteúdo das partidas. Mais
+  detalhe com `RUST_LOG=mychess_app=debug`.
 - **Dica do dia:** aparece ao iniciar (desligue na própria janela); Ajuda > Dica do dia.
+
+## Usar com LLMs (MCP)
+
+Os pacotes trazem um segundo executável, o `mychess-mcp`: um **servidor MCP**
+(Model Context Protocol) por stdio, sem janela, que entrega as ferramentas do
+MyChess a um cliente de LLM — Claude Code, Claude Desktop ou outro. São 28
+ferramentas em sete grupos (`position`, `engine`, `study`, `opening`,
+`endgame`, `db`, `review`): descrever posição, validar lances, analisar com
+engine, buscar nos bancos, explorar a árvore de aberturas, consultar
+tablebases, revisar a partida inteira e escrever estudos. É o mesmo conjunto
+que o painel Assistente usa por dentro
+([ADR 0020](docs/adr/0020-servidor-mcp.md) e
+[ADR 0021](docs/adr/0021-assistente-llm-no-app.md)).
+
+**Primeiro passo.** Confira a configuração que o servidor enxerga — pasta
+`MyChess`, bancos, engines, limites, ferramentas expostas — sem abrir servidor
+nenhum:
+
+```sh
+mychess-mcp --check          # sai com 0 quando está tudo certo, 1 quando falta algo
+```
+
+No `.deb` o programa fica em `/usr/bin`; no `.tar.gz` e no zip do Windows, ao
+lado do `mychess`; no AppImage, dentro da imagem (chame com
+`./MyChess-0.1.0-alpha-x86_64.AppImage --mcp`).
+
+**Claude Code:**
+
+```sh
+claude mcp add --scope user mychess -- mychess-mcp --engine Stockfish
+```
+
+**Claude Desktop** (`claude_desktop_config.json`) ou `.mcp.json` de um projeto:
+
+```json
+{
+  "mcpServers": {
+    "mychess": {
+      "command": "mychess-mcp",
+      "args": ["--engine", "Stockfish"]
+    }
+  }
+}
+```
+
+No Windows, `command` é o caminho completo do `mychess-mcp.exe`, com as barras
+invertidas dobradas.
+
+**Opções úteis:** `--read-only` esconde tudo que grava; `--toolsets
+position,engine` expõe só os grupos escolhidos; `--allow-dir` e `--write-dir`
+acrescentam raízes de leitura e de escrita; `--max-search-secs`, `--threads` e
+`--hash-mb` limitam as engines; `--allow-network` libera o único uso de rede (a
+tablebase online do Lichess); `--log-file` grava o registro num arquivo.
+`mychess-mcp --help` lista todas.
+
+**O que o modelo grava** vai para `MyChess/Studies`, em estudos PGN com
+gravação atômica, `.bak` e conferência de revisão; nenhuma ferramenta escreve
+num banco `.si4`. Engines só pelo **nome** da sua lista, nunca por caminho de
+executável; caminhos saem com apelido de raiz (`home:Databases/twic.si4`).
+
+**Privacidade:** o que as ferramentas devolvem vai para o provedor do modelo
+(lances, nomes, comentários das partidas consultadas). O servidor nunca lê o
+token do Lichess, o chaveiro nem a seção `[online]` das preferências, e sem
+`--allow-network` não acessa a internet.
+
+O capítulo [LLMs e MCP](assets/manual/pt-BR/15-llms-e-mcp.md) do manual explica
+o mesmo passo a passo, com a solução dos problemas mais comuns.
 
 ## Compilar e testar
 

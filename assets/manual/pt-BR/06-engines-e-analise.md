@@ -194,6 +194,8 @@ O assistente também **procura nos bancos que você tem abertos** (os oito espa�
 
 O assistente também **nomeia a abertura** e **consulta as tablebases**. Peça "que abertura é esta?" e ele responde com o código ECO, o nome, os lances da linha do arquivo ECO e o lance com que a sua partida passa do fim dessa linha (`opening_identify`); sem arquivo ECO configurado (em **Arquivos > Arquivo ECO**), ele avisa que não há livro. Nos finais, peça "isto está ganho?" e ele dá o resultado teórico da posição e de cada lance legal, do melhor para o pior (`endgame_probe`). O `dtz` conta meios-lances até a próxima captura ou lance de peão, **não** lances até o mate; o assistente usa as mesmas tabelas Syzygy do painel de tablebases e só consulta a tablebase online se você tiver ligado essa opção.
 
+O assistente também **escreve estudos**: arquivos PGN na pasta `MyChess/Studies`, com um capítulo por partida. Peça "faça um estudo desta partida" ou "monte um estudo da Najdorf" e ele cria o estudo (`study_create`), lista os que já existem (`study_list`), lê um deles (`study_get`), acrescenta capítulos — do zero, de uma posição, de uma partida de um banco aberto ou de um PGN (`chapter_create`) —, grava lances e variantes (`chapter_add_moves`), escreve comentários, símbolos de anotação, setas e casas marcadas (`chapter_annotate`) e renomeia, move ou apaga capítulos (`chapter_edit`). O estudo é um PGN comum: abra-o com **Arquivo > Abrir** para ver o resultado. Cada gravação é atômica, guarda a versão anterior num arquivo `.bak` e confere a revisão do arquivo, para não apagar uma alteração sua. Os capítulos escritos pelo painel levam a etiqueta `Annotator "MyChess Assistant"`. Ele também **revisa a partida inteira** com a engine (`game_review`): classifica cada lance, calcula o aproveitamento de cada cor, aponta os momentos decisivos e, se você pedir, grava tudo isso num capítulo de estudo; a revisão roda em segundo plano e ele acompanha com `job_status` (ou desiste com `job_cancel`). Se não houver pasta `MyChess` (ela não pôde ser criada, por exemplo), as ferramentas de estudo avisam que não estão configuradas; exportar um estudo para outra pasta (`study_export`) só existe no servidor MCP, não no painel — veja [LLMs e MCP](15-llms-e-mcp.md).
+
 Antes da primeira pergunta é preciso escolher um modelo. Enquanto nada estiver configurado, o painel mostra um convite no lugar do campo de texto. Clique em **Configurar** e siga um dos caminhos abaixo.
 
 ### Usar um modelo local (Ollama)
@@ -267,7 +269,7 @@ Como as engines e as tablebases, o assistente fica bloqueado durante uma partida
 - Gravar sozinho as linhas e avaliações da engine na partida (ele as cita no texto; você pode pedir que as acrescente).
 - Guardar conversas: a conversa existe só enquanto o programa está aberto e não pode ser salva, reaberta nem exportada.
 - Mostrar a resposta enquanto ela é escrita: o texto aparece inteiro quando o modelo termina.
-- Consultar os estudos (os bancos abertos e as tablebases, ele consulta). Da internet, ele só alcança a tablebase online, e apenas se você tiver ligado essa opção.
+- Alcançar a internet: fora a tablebase online, e só se você tiver ligado essa opção, ele não consulta nada fora do seu computador.
 - Jogar partidas com você.
 
 ## Limites
@@ -283,3 +285,4 @@ Como as engines e as tablebases, o assistente fica bloqueado durante uma partida
 - [Treinar](08-treinar.md)
 - [Atalhos de teclado](12-atalhos-de-teclado.md)
 - [Perguntas frequentes e solução de problemas](13-perguntas-frequentes.md)
+- [LLMs e MCP](15-llms-e-mcp.md)

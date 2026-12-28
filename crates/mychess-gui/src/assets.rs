@@ -305,7 +305,7 @@ pub(crate) const LUCIDE_ICONS: [(&str, &[u8]); ICON_COUNT] = lucide_files!(
 /// `windows::manual::texts::chapter_texts` walks the fallback chain of D4063.
 /// The manual is a separate translation from the interface (spec M9-10): a
 /// language of the table may have every `.ftl` and no manual, as es-ES does.
-pub(crate) fn manual_chapters(language: Language) -> Option<&'static [&'static str; 15]> {
+pub(crate) fn manual_chapters(language: Language) -> Option<&'static [&'static str; 16]> {
     match language {
         Language::EnUs => Some(&[
             include_str!("../../../assets/manual/en-US/00-indice.md"),
@@ -323,6 +323,7 @@ pub(crate) fn manual_chapters(language: Language) -> Option<&'static [&'static s
             include_str!("../../../assets/manual/en-US/12-atalhos-de-teclado.md"),
             include_str!("../../../assets/manual/en-US/13-perguntas-frequentes.md"),
             include_str!("../../../assets/manual/en-US/14-glossario.md"),
+            include_str!("../../../assets/manual/en-US/15-llms-e-mcp.md"),
         ]),
         Language::PtBr => Some(&[
             include_str!("../../../assets/manual/pt-BR/00-indice.md"),
@@ -340,6 +341,7 @@ pub(crate) fn manual_chapters(language: Language) -> Option<&'static [&'static s
             include_str!("../../../assets/manual/pt-BR/12-atalhos-de-teclado.md"),
             include_str!("../../../assets/manual/pt-BR/13-perguntas-frequentes.md"),
             include_str!("../../../assets/manual/pt-BR/14-glossario.md"),
+            include_str!("../../../assets/manual/pt-BR/15-llms-e-mcp.md"),
         ]),
         // The interface is translated, the manual is not yet (spec M9-10):
         // the reader falls back to en-US.

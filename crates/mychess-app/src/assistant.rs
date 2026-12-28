@@ -58,7 +58,7 @@ pub use message::{
     AssistantEffect, AssistantMessage, ChatJob, ChatOutcome, EndpointSpec, EngineSetup,
     MAX_RESULT_BYTES, ModelsPurpose, ToolJob, ToolReport, clip_result, error_report, report_of,
 };
-pub(crate) use message::{perform, provider_options};
+pub(crate) use message::{log_label, perform, provider_options};
 pub use prefs::{
     AssistantPrefs, AssistantPreset, CONTEXT_TOKENS_RANGE, DEFAULT_CONTEXT_TOKENS, EffortPref,
     MAX_MODEL_CHARS, MAX_TOKENS_RANGE, MAX_TOOL_ROUNDS_RANGE, MAX_URL_CHARS,
@@ -133,6 +133,14 @@ mod tests {
                 "moves_validate",
                 "engine_list",
                 "engine_analyze",
+                "study_create",
+                "study_list",
+                "study_get",
+                "chapter_create",
+                "chapter_add_moves",
+                "chapter_annotate",
+                "chapter_edit",
+                "study_export",
                 "opening_identify",
                 "opening_explore",
                 "opening_novelty",
@@ -146,6 +154,9 @@ mod tests {
                 "db_results",
                 "db_get_game",
                 "player_profile",
+                "game_review",
+                "job_status",
+                "job_cancel",
                 "game_current",
                 "game_add_moves",
                 "game_annotate",

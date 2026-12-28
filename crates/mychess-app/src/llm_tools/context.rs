@@ -14,8 +14,11 @@ use mychess_tablebase::{OnlineProbe, PositionProbe};
 
 use super::db::{AllowedBase, ResultSets};
 use super::error::{ErrorCode, ToolError};
+use super::export::WriteTarget;
+use super::jobs::Jobs;
 use super::pool::EnginePool;
 use crate::shared::SharedEco;
+use crate::study::StudyStore;
 
 /// Longest search a host may allow, in seconds (D4721).
 pub const MAX_SEARCH_SECS_LIMIT: u32 = 120;
@@ -382,6 +385,11 @@ pub struct ToolContext {
     eco: Option<EcoHandle>,
     tablebase: Option<TablebaseHandle>,
     online_tablebase: Option<OnlineTables>,
+    studies: Option<StudyStore>,
+    annotator: Option<String>,
+    write_target: Option<Arc<dyn WriteTarget>>,
+    read_only: bool,
+    jobs: Jobs,
 }
 
 impl ToolContext {
@@ -404,7 +412,43 @@ impl ToolContext {
             eco: None,
             tablebase: None,
             online_tablebase: None,
+            studies: None,
+            annotator: None,
+            write_target: None,
+            read_only: false,
+            jobs: Jobs::new(),
         }
+    }
+
+    /// The same context over the job registry `jobs` instead of a fresh one.
+    /// A host that builds a context per batch of calls (the in-app
+    /// assistant) has to keep the registry itself, or the `job_id` of a
+    /// review would be gone by the next call (D4725).
+    #[must_use]
+    pub fn with_jobs(mut self, jobs: Jobs) -> ToolContext {
+        self.jobs = jobs;
+        self
+    }
+
+    /// The jobs of this host.
+    #[must_use]
+    pub fn jobs(&self) -> &Jobs {
+        &self.jobs
+    }
+
+    /// The same context with writing refused, as `--read-only` asks
+    /// (D4736). The tools that only write are hidden from the list; this
+    /// stops the ones that can do both, such as `engine_analyze.insert`.
+    #[must_use]
+    pub fn with_read_only(mut self, read_only: bool) -> ToolContext {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Whether this host refuses every write.
+    #[must_use]
+    pub fn read_only(&self) -> bool {
+        self.read_only
     }
 
     /// The same context with the ECO book `eco` (D4729). Without it
@@ -450,6 +494,18 @@ impl ToolContext {
         self.online_tablebase.as_ref().map(OnlineTables::probe)
     }
 
+    /// The studies folder, when the host offers one.
+    #[must_use]
+    pub fn studies(&self) -> Option<StudyStore> {
+        self.studies.clone()
+    }
+
+    /// What goes in the `Annotator` tag of a new chapter.
+    #[must_use]
+    pub fn annotator(&self) -> &str {
+        self.annotator.as_deref().unwrap_or("MyChess MCP")
+    }
+
     /// The same context over the result store `sets` instead of a fresh
     /// one. A host that builds a context per batch of calls (the in-app
     /// assistant) has to keep the store itself, or the `result_id` of a
@@ -457,6 +513,39 @@ impl ToolContext {
     #[must_use]
     pub fn with_result_sets(mut self, sets: ResultSets) -> ToolContext {
         self.result_sets = sets;
+        self
+    }
+
+    /// The same context over the studies folder `studies` (D4705). Without
+    /// this the study tools answer `not_configured`.
+    #[must_use]
+    pub fn with_studies(mut self, studies: Option<StudyStore>) -> ToolContext {
+        self.studies = studies;
+        self
+    }
+
+    /// The same context writing through `target`, which decides where a tool
+    /// may write outside the studies folder (D4706): the file sandbox of the
+    /// MCP server. Without it `study_export` answers `not_configured`.
+    #[must_use]
+    pub fn with_write_target(mut self, target: Arc<dyn WriteTarget>) -> ToolContext {
+        self.write_target = Some(target);
+        self
+    }
+
+    /// Where `study_export` may write, when the host allows writing at all.
+    #[must_use]
+    pub fn write_target(&self) -> Option<Arc<dyn WriteTarget>> {
+        self.write_target.clone()
+    }
+
+    /// The same context writing `annotator` in the `Annotator` tag of the
+    /// chapters it creates (format document section 3.2). The default is
+    /// `MyChess MCP`.
+    #[must_use]
+    pub fn with_annotator(mut self, annotator: impl Into<String>) -> ToolContext {
+        let annotator = annotator.into();
+        self.annotator = (!annotator.trim().is_empty()).then_some(annotator);
         self
     }
 

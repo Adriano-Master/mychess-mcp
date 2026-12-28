@@ -29,6 +29,11 @@ pub struct Cli {
     /// Do not show the tip of the day this time.
     #[arg(long = "no-tip")]
     pub no_tip: bool,
+    /// Also write the log to this file (restarted at 5 MiB, the older half
+    /// kept as `<FILE>.1`). Without it the log only goes to the terminal,
+    /// which a program started from the desktop menu does not have.
+    #[arg(long = "log-file", value_name = "FILE")]
+    pub log_file: Option<PathBuf>,
     /// Files to open.
     #[arg(value_name = "FILE")]
     pub files: Vec<PathBuf>,
@@ -110,6 +115,21 @@ mod tests {
     fn no_arguments_is_a_plain_start() {
         let cli = parse(&[]).expect("parse");
         assert!(!cli.portable && !cli.no_tip && cli.files.is_empty());
+    }
+
+    /// D5048: without a terminal the log file is the only way to see what
+    /// the assistant and the model did.
+    #[test]
+    fn the_log_file_is_optional_and_takes_a_path() {
+        assert_eq!(parse(&[]).expect("parse").log_file, None);
+        let cli = parse(&["--log-file", "logs/mychess.log", "a.si4"]).expect("parse");
+        assert_eq!(cli.log_file.as_deref(), Some(Path::new("logs/mychess.log")));
+        assert_eq!(cli.files, [PathBuf::from("a.si4")]);
+        // A missing value is a mistake, not a silent default.
+        assert_eq!(
+            parse(&["--log-file"]).expect_err("no value").kind(),
+            ErrorKind::InvalidValue
+        );
     }
 
     #[test]

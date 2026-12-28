@@ -9,6 +9,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::catalog::{CATALOG, Exposure, MAX_DESCRIPTION_CHARS, clip_chars};
+use super::chapter::{
+    self, AnnotationsApplied, ChapterAddMovesParams, ChapterAnnotateParams, ChapterCreateParams,
+    ChapterCreated, ChapterEditParams, ChapterEdited, MovesAdded,
+};
 use super::context::ToolContext;
 use super::db::{
     self, BaseInfo, BaseListing, DbGetGameParams, DbInfoParams, DbListParams, DbResultsParams,
@@ -18,12 +22,19 @@ use super::db::{
 use super::endgame::{self, EndgameProbeParams, EndgameReport};
 use super::engine::{self, EngineAnalysis, EngineAnalyzeParams, EngineListParams, EngineListing};
 use super::error::{CallError, ErrorCode, ToolError};
+use super::export::{self, StudyExport, StudyExportParams};
+use super::jobs::{self, JobCancelParams, JobCancelled, JobReport, JobStatusParams};
+use super::node;
 use super::opening::{
     self, NoveltyAnswer, OpeningExploreParams, OpeningIdentification, OpeningIdentifyParams,
     OpeningNoveltyParams, OpeningTree,
 };
 use super::position::{
     self, MovesValidateParams, MovesValidation, PositionDescribeParams, PositionDescription,
+};
+use super::review::{self, GameReviewParams, ReviewStarted};
+use super::study::{
+    self, StudyCreateParams, StudyCreated, StudyGetParams, StudyListParams, StudyListing, StudyView,
 };
 
 /// Longest part of a `serde_json` message that goes into an error, in characters.
@@ -119,6 +130,32 @@ fn spec_of(name: &str) -> Option<ToolSpec> {
             endgame::PROBE_DESCRIPTION,
             input_schema::<EndgameProbeParams>(),
         ),
+        study::CREATE_NAME => (
+            study::CREATE_DESCRIPTION,
+            input_schema::<StudyCreateParams>(),
+        ),
+        study::LIST_NAME => (study::LIST_DESCRIPTION, input_schema::<StudyListParams>()),
+        study::GET_NAME => (study::GET_DESCRIPTION, input_schema::<StudyGetParams>()),
+        chapter::CREATE_NAME => (
+            chapter::CREATE_DESCRIPTION,
+            input_schema::<ChapterCreateParams>(),
+        ),
+        chapter::ADD_MOVES_NAME => (
+            chapter::ADD_MOVES_DESCRIPTION,
+            input_schema::<ChapterAddMovesParams>(),
+        ),
+        chapter::ANNOTATE_NAME => (
+            chapter::ANNOTATE_DESCRIPTION,
+            input_schema::<ChapterAnnotateParams>(),
+        ),
+        chapter::EDIT_NAME => (
+            chapter::EDIT_DESCRIPTION,
+            input_schema::<ChapterEditParams>(),
+        ),
+        export::NAME => (export::DESCRIPTION, input_schema::<StudyExportParams>()),
+        review::NAME => (review::DESCRIPTION, input_schema::<GameReviewParams>()),
+        jobs::STATUS_NAME => (jobs::STATUS_DESCRIPTION, input_schema::<JobStatusParams>()),
+        jobs::CANCEL_NAME => (jobs::CANCEL_DESCRIPTION, input_schema::<JobCancelParams>()),
         _ => return None,
     };
     debug_assert!(description.chars().count() <= MAX_DESCRIPTION_CHARS);
@@ -164,10 +201,15 @@ fn parse_arguments<T: DeserializeOwned>(arguments: &Value) -> Result<T, ToolErro
 /// Refuses a `moves` array above [`position::MAX_MOVES`] before it is copied
 /// into typed parameters, with the error the later validation would give.
 fn check_moves_ceiling(arguments: &Value) -> Result<(), ToolError> {
-    match arguments.get("moves") {
-        Some(Value::Array(moves)) => position::check_move_count(moves.len()),
-        _ => Ok(()),
+    if let Some(Value::Array(moves)) = arguments.get("moves") {
+        position::check_move_count(moves.len())?;
     }
+    // The path of a `node` is a list of moves too, and it is counted before
+    // the arguments are copied, exactly like `moves` (D4712).
+    if let Some(Value::Array(path)) = arguments.pointer("/node/path") {
+        position::check_move_count(path.len())?;
+    }
+    Ok(())
 }
 
 pub(super) fn output_of<T: Serialize>(
@@ -209,7 +251,7 @@ pub fn call(name: &str, arguments: &Value) -> Result<ToolOutput, CallError> {
             let result = position::validate(&params)?;
             Ok(output_of(&result, MovesValidation::summary)?)
         }
-        name if needs_context(name) => Err(ToolError::new(
+        name if needs_context(name, arguments) => Err(ToolError::new(
             ErrorCode::NotAvailable,
             "This tool needs an execution context.",
         )
@@ -226,12 +268,17 @@ pub fn call(name: &str, arguments: &Value) -> Result<ToolOutput, CallError> {
     }
 }
 
-/// Whether `name` only answers through [`call_async`], with a
-/// [`ToolContext`]: the engine tools, which run a program, and the database
-/// tools, which read the bases the host resolved. [`call`] refuses them with
-/// `not_available`.
+/// Whether the call `name` with `arguments` only answers through
+/// [`call_async`], with a [`ToolContext`]: the engine tools, which run a
+/// program, the database tools, which read the bases the host resolved, and
+/// any call whose position is a study `node` (D4752). [`call`] refuses those
+/// with `not_available` or `not_configured`.
 #[must_use]
-pub fn needs_context(name: &str) -> bool {
+pub fn needs_context(name: &str, arguments: &Value) -> bool {
+    // A `node` names a position inside a study, which only the host can read.
+    if arguments.get("node").is_some_and(|node| !node.is_null()) {
+        return true;
+    }
     matches!(
         name,
         engine::LIST_NAME
@@ -249,6 +296,17 @@ pub fn needs_context(name: &str) -> bool {
             | opening::NOVELTY_NAME
             | opening::IDENTIFY_NAME
             | endgame::PROBE_NAME
+            | study::CREATE_NAME
+            | study::LIST_NAME
+            | study::GET_NAME
+            | chapter::CREATE_NAME
+            | chapter::ADD_MOVES_NAME
+            | chapter::ANNOTATE_NAME
+            | chapter::EDIT_NAME
+            | export::NAME
+            | review::NAME
+            | jobs::STATUS_NAME
+            | jobs::CANCEL_NAME
     )
 }
 
@@ -350,6 +408,85 @@ pub async fn call_async(
             let result = endgame::probe(ctx, &params).await?;
             Ok(output_of(&result, EndgameReport::summary)?)
         }
+        review::NAME => {
+            let params: GameReviewParams = parse_arguments(arguments)?;
+            let result = review::review(ctx, &params).await?;
+            Ok(output_of(&result, ReviewStarted::summary)?)
+        }
+        jobs::STATUS_NAME => {
+            let params: JobStatusParams = parse_arguments(arguments)?;
+            let result = ctx.jobs().status(&params).await?;
+            Ok(output_of(&result, JobReport::summary)?)
+        }
+        jobs::CANCEL_NAME => {
+            let params: JobCancelParams = parse_arguments(arguments)?;
+            let result = ctx.jobs().cancel(&params)?;
+            Ok(output_of(&result, JobCancelled::summary)?)
+        }
+        _ => call_study_async(ctx, name, arguments).await,
+    }
+}
+
+/// The tools of the studies (spec 6.4), apart so that [`call_async`] stays
+/// short. A name that is not one of them falls back to [`call`], which reports
+/// the unknown tool.
+async fn call_study_async(
+    ctx: &ToolContext,
+    name: &str,
+    arguments: &Value,
+) -> Result<ToolOutput, CallError> {
+    match name {
+        study::CREATE_NAME => {
+            let params: StudyCreateParams = parse_arguments(arguments)?;
+            let result = study::create_async(ctx, &params).await?;
+            Ok(output_of(&result, StudyCreated::summary)?)
+        }
+        study::LIST_NAME => {
+            let params: StudyListParams = parse_arguments(arguments)?;
+            let result = study::list_async(ctx, &params).await?;
+            Ok(output_of(&result, StudyListing::summary)?)
+        }
+        study::GET_NAME => {
+            let params: StudyGetParams = parse_arguments(arguments)?;
+            let result = study::get_async(ctx, &params).await?;
+            Ok(output_of(&result, StudyView::summary)?)
+        }
+        chapter::CREATE_NAME => {
+            let params: ChapterCreateParams = parse_arguments(arguments)?;
+            let result = chapter::create_async(ctx, &params).await?;
+            Ok(output_of(&result, ChapterCreated::summary)?)
+        }
+        chapter::ADD_MOVES_NAME => {
+            // The chapter itself takes at most 400 moves; this only bounds
+            // the list before it is copied into the parameters.
+            check_moves_ceiling(arguments)?;
+            let params: ChapterAddMovesParams = parse_arguments(arguments)?;
+            let result = chapter::add_moves_async(ctx, &params).await?;
+            Ok(output_of(&result, MovesAdded::summary)?)
+        }
+        chapter::ANNOTATE_NAME => {
+            let params: ChapterAnnotateParams = parse_arguments(arguments)?;
+            let result = chapter::annotate_async(ctx, &params).await?;
+            Ok(output_of(&result, AnnotationsApplied::summary)?)
+        }
+        chapter::EDIT_NAME => {
+            let params: ChapterEditParams = parse_arguments(arguments)?;
+            let result = chapter::edit_async(ctx, &params).await?;
+            Ok(output_of(&result, ChapterEdited::summary)?)
+        }
+        export::NAME => {
+            let params: StudyExportParams = parse_arguments(arguments)?;
+            let result = export::export_async(ctx, &params).await?;
+            Ok(output_of(&result, StudyExport::summary)?)
+        }
+        // The only tool that answers both ways: a `node` needs the host's
+        // studies folder, a `fen` does not (D4752).
+        position::DESCRIBE_NAME => {
+            check_moves_ceiling(arguments)?;
+            let params: PositionDescribeParams = parse_arguments(arguments)?;
+            let result = node::describe(ctx, &params).await?;
+            Ok(output_of(&result, PositionDescription::summary)?)
+        }
         _ => call(name, arguments),
     }
 }
@@ -426,14 +563,12 @@ mod tests {
 
     #[test]
     fn specs_follow_the_exposure() {
-        let none = Exposure {
-            toolsets: vec![super::super::Group::Study],
+        let review = Exposure {
+            toolsets: vec![super::super::Group::Review],
             read_only: false,
         };
-        assert!(
-            specs(&none).is_empty(),
-            "the study tools are not written yet"
-        );
+        let review_names: Vec<String> = specs(&review).into_iter().map(|s| s.name).collect();
+        assert_eq!(review_names, ["game_review", "job_status", "job_cancel"]);
         let names: Vec<String> = specs(&Exposure::default())
             .into_iter()
             .map(|s| s.name)
@@ -445,6 +580,14 @@ mod tests {
                 "moves_validate",
                 "engine_list",
                 "engine_analyze",
+                "study_create",
+                "study_list",
+                "study_get",
+                "chapter_create",
+                "chapter_add_moves",
+                "chapter_annotate",
+                "chapter_edit",
+                "study_export",
                 "opening_identify",
                 "opening_explore",
                 "opening_novelty",
@@ -457,7 +600,10 @@ mod tests {
                 "db_search_pattern",
                 "db_results",
                 "db_get_game",
-                "player_profile"
+                "player_profile",
+                "game_review",
+                "job_status",
+                "job_cancel"
             ]
         );
     }

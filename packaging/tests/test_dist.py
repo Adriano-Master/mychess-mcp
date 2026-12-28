@@ -63,6 +63,7 @@ class SeedsTest(unittest.TestCase):
 def package_dir(tmp):
     pkg = os.path.join(tmp, "pkg")
     write(os.path.join(pkg, "mychess"), b"\x7fELF", 0o755)
+    write(os.path.join(pkg, "mychess-mcp"), b"\x7fELF", 0o755)
     write(os.path.join(pkg, "share", "applications", "mychess.desktop"), b"[Desktop Entry]\n")
     write(os.path.join(pkg, "share", "icons", "hicolor", "256x256", "apps", "mychess.png"), b"png")
     write(os.path.join(pkg, "share", "mychess", "seeds", "manifest.toml"), b"format = 1\n")
@@ -105,10 +106,13 @@ class DebTest(unittest.TestCase):
             self.assertNotIn("carries the Stockfish", control)
             data = tarfile.open(fileobj=io.BytesIO(lzma.decompress(members[2][1])))
             names = data.getnames()
-            for want in ("./usr/bin/mychess", "./usr/share/applications/mychess.desktop",
+            for want in ("./usr/bin/mychess", "./usr/bin/mychess-mcp",
+                         "./usr/share/applications/mychess.desktop",
                          "./usr/share/mychess/seeds/manifest.toml", "./usr/share/doc/mychess/copyright"):
                 self.assertIn(want, names)
             self.assertEqual(data.getmember("./usr/bin/mychess").mode, 0o755)
+            # The MCP server is installed and executable too (D4744).
+            self.assertEqual(data.getmember("./usr/bin/mychess-mcp").mode, 0o755)
             self.assertEqual(data.getmember("./usr/share/mychess/seeds/manifest.toml").mode, 0o644)
             self.assertTrue(all(m.uid == 0 and m.gid == 0 for m in data.getmembers()))
             # md5sums covers every file and matches the content
@@ -149,7 +153,7 @@ class AppDirTest(unittest.TestCase):
             apprun = os.path.join(appdir, "AppRun")
             self.assertTrue(os.access(apprun, os.X_OK))
             for rel in ("mychess.desktop", "mychess.png", ".DirIcon", "usr/bin/mychess",
-                        "usr/share/mychess/seeds/manifest.toml"):
+                        "usr/bin/mychess-mcp", "usr/share/mychess/seeds/manifest.toml"):
                 self.assertTrue(os.path.exists(os.path.join(appdir, rel)), rel)
             # The seeds are where the program looks for them: <exe dir>/../share/mychess/seeds.
             exe_dir = os.path.join(appdir, "usr", "bin")
@@ -163,6 +167,21 @@ class AppDirTest(unittest.TestCase):
             stage_fhs.stage_appdir(pkg, appdir)
             result = subprocess.run([os.path.join(appdir, "AppRun"), "a b", "c"], capture_output=True, text=True, check=True)
             self.assertEqual(result.stdout, "a b|c|")
+
+    def test_apprun_with_mcp_starts_the_server_with_the_remaining_arguments(self):
+        """D4744: inside the image the MCP server is reached with `--mcp`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = package_dir(tmp)
+            write(os.path.join(pkg, "mychess"), b"#!/bin/sh\nprintf 'app|'\n", 0o755)
+            write(os.path.join(pkg, "mychess-mcp"), b"#!/bin/sh\nprintf 'mcp|%s|' \"$@\"\n", 0o755)
+            appdir = os.path.join(tmp, "AppDir")
+            stage_fhs.stage_appdir(pkg, appdir)
+            apprun = os.path.join(appdir, "AppRun")
+            result = subprocess.run([apprun, "--mcp", "--check"], capture_output=True, text=True, check=True)
+            self.assertEqual(result.stdout, "mcp|--check|")
+            # Without it, the program still starts (and never the server).
+            plain = subprocess.run([apprun], capture_output=True, text=True, check=True)
+            self.assertEqual(plain.stdout, "app|")
 
 
 if __name__ == "__main__":

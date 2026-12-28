@@ -1,0 +1,11 @@
+{
+  // Lighter rust-analyzer while agents build in the background: no `cargo
+  // check` on every save (it competes with their builds for CPU, memory and
+  // the target-dir lock), fewer worker threads, and the read-only Scid
+  // sources and build output left out of the file watcher. Delete these lines
+  // to get the defaults back.
+  "rust-analyzer.checkOnSave": false,
+  "rust-analyzer.numThreads": 4,
+  "rust-analyzer.cachePriming.numThreads": 2,
+  "rust-analyzer.files.exclude": ["reference", "target"]
+}

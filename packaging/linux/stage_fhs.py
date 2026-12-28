@@ -6,8 +6,8 @@ Usage:
     stage_fhs.py appdir PACKAGE_DIR OUT_DIR    # OUT_DIR/{AppRun,mychess.desktop,mychess.png,usr/...}
 
 PACKAGE_DIR is the folder of the .tar.gz (build-dist.sh stage): `mychess`,
-`share/` (launcher, MIME, AppStream, icons, `share/mychess/seeds/`) and the
-license and readme files. Files are hard-linked when the file system allows
+`mychess-mcp` (the MCP server, D4744), `share/` (launcher, MIME, AppStream,
+icons, `share/mychess/seeds/`) and the license and readme files. Files are hard-linked when the file system allows
 (the Stockfish binary is 100 MB), copied otherwise. Standard library only.
 """
 import os
@@ -18,8 +18,15 @@ DOC_FILES = ("LEIA-ME.txt", "CREDITS.md", "LICENSES-THIRD-PARTY.txt", "LICENSES-
 
 APPRUN = """#!/bin/sh
 # AppImage entry point: runs the program of this image with the arguments.
+# `--mcp` as the first argument runs the MCP server instead, which is the only
+# way to reach it inside the image (D4744): an LLM client is configured with
+# `<image> --mcp [options]`.
 here="$(dirname "$(readlink -f "$0")")"
 export PATH="$here/usr/bin:$PATH"
+if [ "$1" = "--mcp" ]; then
+    shift
+    exec "$here/usr/bin/mychess-mcp" "$@"
+fi
 exec "$here/usr/bin/mychess" "$@"
 """
 
@@ -72,6 +79,9 @@ def put_tree(source, target):
 def stage_deb(package_dir, out):
     usr = os.path.join(out, "usr")
     put(os.path.join(package_dir, "mychess"), os.path.join(usr, "bin", "mychess"))
+    mcp = os.path.join(package_dir, "mychess-mcp")
+    if os.path.isfile(mcp):
+        put(mcp, os.path.join(usr, "bin", "mychess-mcp"))
     put_tree(os.path.join(package_dir, "share"), os.path.join(usr, "share"))
     doc = os.path.join(usr, "share", "doc", "mychess")
     for name in DOC_FILES + ("LICENSE",):

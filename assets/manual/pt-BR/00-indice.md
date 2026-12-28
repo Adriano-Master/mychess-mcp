@@ -30,6 +30,7 @@ Alguns cuidados ao ler:
 12. [Atalhos de teclado](12-atalhos-de-teclado.md): a lista completa, por assunto.
 13. [Perguntas frequentes e solução de problemas](13-perguntas-frequentes.md): dúvidas comuns e o que fazer diante de um erro.
 14. [Glossário](14-glossario.md): o significado dos termos.
+15. [LLMs e MCP](15-llms-e-mcp.md): o servidor MCP, como ligá-lo ao Claude Code e ao Claude Desktop, o que o modelo lê e grava, e a privacidade dos seus dados.
 
 ## Atalhos para as dúvidas mais comuns
 
@@ -40,6 +41,7 @@ Alguns cuidados ao ler:
 - Jogar contra o computador: [Jogar](07-jogar.md).
 - Importar um PGN grande: [Bancos de dados](03-bancos-de-dados.md).
 - Uma mensagem de erro apareceu: [Perguntas frequentes e solução de problemas](13-perguntas-frequentes.md).
+- Usar o MyChess a partir de um programa de conversa com IA: [LLMs e MCP](15-llms-e-mcp.md).
 
 ## Sobre este manual
 

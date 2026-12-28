@@ -16,7 +16,7 @@ use crate::i18n::Language;
 /// it in the same language its missing messages fall back to. Before that
 /// slice `pt-BR` was the only complete manual and led the chain.
 #[must_use]
-pub fn chapter_texts(language: Language) -> Option<(&'static [&'static str; 15], bool)> {
+pub fn chapter_texts(language: Language) -> Option<(&'static [&'static str; 16], bool)> {
     if let Some(texts) = manual_chapters(language) {
         return Some((texts, false));
     }

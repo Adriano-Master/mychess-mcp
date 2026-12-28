@@ -17,7 +17,7 @@ use crate::assistant::{
     AssistantStatus, AssistantView, AssistantWarning, ChatEntry, ChatItem, ChatJob, ChatOutcome,
     ConnectionStatus, Destination, EndpointSpec, EngineSetup, KeyState, MAX_CALLS_PER_RESPONSE,
     MAX_CONVERSATION_BYTES, MAX_USER_CHARS, ModelsPurpose, TokenTotals, ToolActivity, ToolJob,
-    ToolReport, error_report, provider_options, report_of, system_prompt, tool_defs,
+    ToolReport, error_report, log_label, provider_options, report_of, system_prompt, tool_defs,
 };
 use crate::bases::BaseKind;
 use crate::effect::Effect;
@@ -28,6 +28,7 @@ use crate::llm_tools::{
 };
 use crate::prefs::{LanguagePref, PrefChange, PrefsMessage};
 use crate::state::AppState;
+use crate::study::STUDIES_DIR;
 
 /// The name the database tools give the Clipbase (the interface translates
 /// its own label; a tool answer is not interface text).
@@ -774,6 +775,10 @@ impl AppState {
                 .tablebase
                 .online
                 .then(|| OnlineTables::new(self.tablebase_online().shared())),
+            // `<MyChess>/Studies`, the same folder the MCP server uses
+            // (D4705). Without a MyChess folder the study tools keep
+            // answering `not_configured`.
+            studies: self.start.root().map(|root| root.join(STUDIES_DIR)),
         }
     }
 
@@ -835,8 +840,17 @@ impl AppState {
         );
     }
 
-    /// Runs a tool of the open game in `update`.
+    /// Runs a tool of the open game in `update`, with the same log line as
+    /// the tools of the batch (D5048). Without `ms`: these run in `update`,
+    /// which never reads the clock (the rule the `rule65` test enforces),
+    /// and they are a few microseconds of work on the game in memory.
     fn assistant_game_tool(&mut self, call: &ToolCall) -> ToolReport {
+        let report = self.assistant_game_tool_now(call);
+        tracing::info!(tool = %call.name, result = %log_label(&report), "tool call");
+        report
+    }
+
+    fn assistant_game_tool_now(&mut self, call: &ToolCall) -> ToolReport {
         match call.name.as_str() {
             game_tools::NEW_NAME => return self.assistant_game_new(call),
             game_tools::SAVE_CLIPBASE_NAME => return self.assistant_game_save_clipbase(call),

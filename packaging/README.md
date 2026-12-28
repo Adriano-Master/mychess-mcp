@@ -28,8 +28,8 @@ packaging/build-dist.sh stockfish19 DIR   # opcional: pacote do Stockfish 19 em 
 
 ## Ferramentas (sem `sudo`)
 
-- Linux: `cargo build --profile dist -p mychess-gui` (precisa dos cabeçalhos do ALSA,
-  `libasound2-dev`).
+- Linux: `cargo build --profile dist -p mychess-gui -p mychess-mcp` (precisa dos
+  cabeçalhos do ALSA, `libasound2-dev`).
 - Windows a partir do Linux: alvo `x86_64-pc-windows-gnu` com
   [`cargo-zigbuild`](https://github.com/rust-cross/cargo-zigbuild) e o Zig do pacote pip
   `ziglang`:
@@ -43,8 +43,10 @@ packaging/build-dist.sh stockfish19 DIR   # opcional: pacote do Stockfish 19 em 
 
 ## O que cada pacote contém
 
-Pasta raiz `MyChess-<versão>-<so>/`: executável, `portable.flag` (modo portátil: tudo
-fica na pasta), `MyChess/{Databases,Engine,Books}/`, `LICENSE`,
+Pasta raiz `MyChess-<versão>-<so>/`: os dois executáveis — `mychess` (o aplicativo) e
+`mychess-mcp` (o servidor MCP para clientes de LLM, D4744; no `.deb` ele vai para
+`/usr/bin`, e no AppImage só se alcança com `--mcp` como primeiro argumento) —,
+`portable.flag` (modo portátil: tudo fica na pasta), `MyChess/{Databases,Engine,Books}/`, `LICENSE`,
 `LICENSES-THIRD-PARTY.txt` (gerado por `third_party.py` a partir de `cargo tree`),
 `LICENSES-ASSETS.md`, `CREDITS.md` e `LEIA-ME.txt`. Os textos estão em
 `packaging/templates/`. O pacote Linux inclui o Stockfish 10 em

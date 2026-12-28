@@ -18,10 +18,12 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use super::catalog::clip_summary;
+use super::chapter;
 use super::context::{AllowedEngine, ToolContext};
 use super::error::{ErrorCode, ToolError};
+use super::node::{self, NodeRef};
 use super::pool::{RawSearch, SearchJob};
-use super::position::{self, MAX_FEN_CHARS, Status};
+use super::position::{self, MAX_FEN_CHARS, Resolved, Status};
 
 /// Name of `engine_list`.
 pub const LIST_NAME: &str = "engine_list";
@@ -32,7 +34,7 @@ pub const ANALYZE_NAME: &str = "engine_analyze";
 pub const LIST_DESCRIPTION: &str = "List the chess engines this tool can use, by name: protocol, which one is the default, whether it is running now, whether its program was found, and its threads and hash. Also returns the limits of engine_analyze (seconds, depth, multipv). Engines are only chosen by name; no tool starts an arbitrary program.";
 
 /// Description of `engine_analyze` (at most 600 characters).
-pub const ANALYZE_DESCRIPTION: &str = "Analyze a position with a chess engine. Give a FEN, or moves from the start position (or from the FEN). Returns up to multipv lines (default 3), each with a score, the principal variation in SAN and UCI, and win/draw/loss when the engine gives it. Scores are in pawns from WHITE's point of view; score.side_to_move is the same value from the side to move. Default search 3 s; ask for more only when needed. candidates restricts the search to those moves. Quote the engine and depth.";
+pub const ANALYZE_DESCRIPTION: &str = "Analyze a position with a chess engine. Give a FEN, moves from the start position, or node for a line already in a study. Returns up to multipv lines (default 3), each with a score, the PV in SAN and UCI, and win/draw/loss when the engine gives it. Scores are in pawns from WHITE's point of view; score.side_to_move is the same value from the side to move. Default search 3 s; ask for more only when needed. candidates restricts the search to those moves. insert writes the best lines into that node as variations, with the evaluation and the engine's name. Quote the engine and depth.";
 
 /// The shortest search a call may ask for, in seconds (D5045).
 const MIN_SECONDS: f64 = 0.001;
@@ -62,6 +64,15 @@ pub struct EngineAnalyzeParams {
     pub fen: Option<String>,
     /// Moves (SAN or UCI) played from `fen` or from the start position.
     pub moves: Option<Vec<String>>,
+    /// A node of a study chapter, instead of `fen` and `moves`: the position
+    /// its line reaches. Excludes `fen` and `moves`, and is the only way to
+    /// use `insert`.
+    #[serde(default)]
+    pub node: Option<NodeRef>,
+    /// Write the best lines into that node of the study, as variations.
+    /// Only with `node`.
+    #[serde(default)]
+    pub insert: Option<InsertParams>,
     /// Engine name, as `engine_list` shows it. Default: the default engine.
     pub engine: Option<String>,
     /// Search time in seconds (default 3, at most the limit of
@@ -75,6 +86,40 @@ pub struct EngineAnalyzeParams {
     pub multipv: Option<u64>,
     /// Restrict the search to these moves (SAN or UCI).
     pub candidates: Option<Vec<String>>,
+}
+
+/// Lines `insert` writes when the call does not say.
+pub const DEFAULT_INSERT_LINES: u32 = 1;
+/// Plies of a line `insert` writes when the call does not say.
+pub const DEFAULT_INSERT_PLIES: u32 = 12;
+/// Longest line `insert` writes (D4723).
+pub const MAX_INSERT_PLIES: u32 = 40;
+
+/// Arguments of `engine_analyze.insert` (D4723).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InsertParams {
+    /// How many of the best lines to write, from 1 to `multipv`
+    /// (default 1).
+    #[serde(default)]
+    pub lines: Option<u32>,
+    /// Where to cut each line, in plies, 1 to 40 (default 12).
+    #[serde(default)]
+    pub max_plies: Option<u32>,
+    /// The revision the study had when it was read.
+    #[serde(default)]
+    pub expected_revision: Option<String>,
+}
+
+/// What `insert` wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Inserted {
+    /// The path of the last move of each line written, in canonical SAN.
+    pub paths: Vec<Vec<String>>,
+    /// The revision of the study after the write.
+    pub revision: String,
+    /// How many nodes the call created.
+    pub created: u32,
 }
 
 /// One engine of `engine_list`.
@@ -192,6 +237,9 @@ pub struct EngineAnalysis {
     pub partial: bool,
     /// The lines, best first; empty for a finished game.
     pub lines: Vec<AnalysisLine>,
+    /// What `insert` wrote, when it was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inserted: Option<Inserted>,
 }
 
 fn limit(message: String, hint: &str) -> ToolError {
@@ -221,7 +269,7 @@ fn negated(score: EngineScore) -> EngineScore {
     }
 }
 
-fn view_of(score: EngineScore, side: Color) -> Score {
+pub(super) fn view_of(score: EngineScore, side: Color) -> Score {
     let (cp, mate) = match score {
         EngineScore::Mate(n) => (None, Some(n)),
         EngineScore::Cp(cp) => (Some(cp), None),
@@ -322,6 +370,150 @@ fn plan(params: &EngineAnalyzeParams, ctx: &ToolContext) -> Result<Plan, ToolErr
     })
 }
 
+/// The candidate moves of a call, checked against the ceiling (D4721).
+fn read_candidates(pos: &Position, candidates: Option<&[String]>) -> Result<Vec<Move>, ToolError> {
+    match candidates {
+        None => Ok(Vec::new()),
+        Some([]) => Err(invalid(
+            "`candidates` is empty; leave it out to search every move.",
+        )),
+        Some(list) if list.len() > MAX_CANDIDATES => Err(limit(
+            format!(
+                "{} candidates given; the limit is {MAX_CANDIDATES}",
+                list.len()
+            ),
+            "Name fewer moves.",
+        )),
+        Some(list) => position::read_candidates(pos, list),
+    }
+}
+
+/// The answer of a position the rules already decided: no engine is started
+/// and `lines` is empty.
+fn finished_game(allowed: &AllowedEngine, resolved: &Resolved) -> Option<EngineAnalysis> {
+    if !matches!(
+        resolved.status,
+        Status::Checkmate | Status::Stalemate | Status::InsufficientMaterial
+    ) {
+        return None;
+    }
+    Some(EngineAnalysis {
+        engine: EngineRef {
+            name: allowed.name().to_owned(),
+            id: allowed.name().to_owned(),
+        },
+        fen: resolved.pos.fen(),
+        status: resolved.status,
+        depth: 0,
+        seldepth: None,
+        nodes: 0,
+        time_ms: 0,
+        partial: false,
+        lines: Vec::new(),
+        inserted: None,
+    })
+}
+
+/// The validated `insert` of a call: where to write and how much.
+struct InsertPlan {
+    node: NodeRef,
+    lines: u32,
+    max_plies: u32,
+    expected_revision: Option<String>,
+}
+
+/// Checks `insert` before the engine starts (D5002): a write that cannot
+/// happen must not cost a search.
+fn insert_plan(
+    ctx: &ToolContext,
+    params: &EngineAnalyzeParams,
+    plan: &Plan,
+) -> Result<Option<InsertPlan>, ToolError> {
+    let Some(insert) = &params.insert else {
+        return Ok(None);
+    };
+    if ctx.read_only() {
+        return Err(ToolError::new(
+            ErrorCode::ReadOnly,
+            "This server is read-only, so `insert` cannot write into a study.",
+        )
+        .with_hint("Drop insert to read the lines, or start the server without --read-only."));
+    }
+    let Some(node) = &params.node else {
+        return Err(
+            invalid("`insert` writes into a study, so it needs `node` to say where.").with_hint(
+                "Give node with study_id, chapter and path, or drop insert to only read the lines."
+                    .to_owned(),
+            ),
+        );
+    };
+    let lines = match insert.lines {
+        None => DEFAULT_INSERT_LINES.min(u32::from(plan.multipv)),
+        Some(0) => return Err(invalid("`insert.lines` must be at least 1.")),
+        Some(n) if n > u32::from(plan.multipv) => {
+            return Err(invalid(&format!(
+                "`insert.lines` {n} is more than the {} line(s) the search returns.",
+                plan.multipv
+            ))
+            .with_hint("Raise multipv, or write fewer lines.".to_owned()));
+        }
+        Some(n) => n,
+    };
+    let max_plies = match insert.max_plies {
+        None => DEFAULT_INSERT_PLIES,
+        Some(0) => return Err(invalid("`insert.max_plies` must be at least 1.")),
+        Some(n) if n > MAX_INSERT_PLIES => {
+            return Err(limit(
+                format!("`insert.max_plies` {n} is above the limit of {MAX_INSERT_PLIES}"),
+                "Cut the line shorter.",
+            ));
+        }
+        Some(n) => n,
+    };
+    Ok(Some(InsertPlan {
+        node: node.clone(),
+        lines,
+        max_plies,
+        expected_revision: insert.expected_revision.clone(),
+    }))
+}
+
+/// The lines of an analysis, cut and dressed for the study (D4723).
+fn engine_lines(analysis: &EngineAnalysis, plan: &InsertPlan) -> Vec<chapter::EngineLine> {
+    // The format document writes provenance as "Stockfish 18, depth 24."
+    let provenance = format!("{}, depth {}.", analysis.engine.name, analysis.depth);
+    analysis
+        .lines
+        .iter()
+        .take(plan.lines as usize)
+        .filter(|line| !line.pv_san.is_empty())
+        .map(|line| chapter::EngineLine {
+            moves: line
+                .pv_san
+                .iter()
+                .take(plan.max_plies as usize)
+                .cloned()
+                .collect(),
+            eval: format!("[%eval {}]", eval_value(&line.score)),
+            provenance: provenance.clone(),
+        })
+        .collect()
+}
+
+/// The value of an `[%eval ...]` command: pawns, or `#n` for a mate, as
+/// `mychess-core` reads it back.
+fn eval_value(score: &Score) -> String {
+    match (score.mate, score.cp) {
+        (Some(mate), _) => format!("#{mate}"),
+        (None, Some(cp)) => {
+            let sign = if cp < 0 { "-" } else { "" };
+            let abs = i64::from(cp).abs();
+            format!("{sign}{}.{:02}", abs / 100, abs % 100)
+        }
+        (None, None) => "0.00".to_owned(),
+    }
+}
+
 /// The SAN and UCI of a line, played from `pos`.
 fn convert_pv(pos: &Position, pv: &[Move]) -> (Vec<String>, Vec<String>) {
     let mut pos = pos.clone();
@@ -390,6 +582,7 @@ fn analysis_of(
             .unwrap_or(0),
         partial: raw.partial,
         lines,
+        inserted: None,
     }
 }
 
@@ -438,7 +631,6 @@ pub async fn analyze(
 ) -> Result<EngineAnalysis, ToolError> {
     let started = Instant::now();
     let plan = plan(params, ctx)?;
-    let allowed = ctx.pick(params.engine.as_deref())?;
     if params
         .fen
         .as_deref()
@@ -449,47 +641,22 @@ pub async fn analyze(
             format!("the FEN is longer than {MAX_FEN_CHARS} characters"),
         ));
     }
-    let resolved = position::resolve(
+    // The whole write is checked before the engine is even picked (D5002):
+    // a read-only server or a malformed `insert` is the real problem, and
+    // the model has to hear that instead of "no engine is configured".
+    let insert = insert_plan(ctx, params, &plan)?;
+    let allowed = ctx.pick(params.engine.as_deref())?;
+    let resolved = node::resolve_ref(
+        ctx,
         params.fen.as_deref(),
         params.moves.as_deref().unwrap_or(&[]),
-    )?;
-    let candidates = match &params.candidates {
-        None => Vec::new(),
-        Some(list) if list.is_empty() => {
-            return Err(invalid(
-                "`candidates` is empty; leave it out to search every move.",
-            ));
-        }
-        Some(list) if list.len() > MAX_CANDIDATES => {
-            return Err(limit(
-                format!(
-                    "{} candidates given; the limit is {MAX_CANDIDATES}",
-                    list.len()
-                ),
-                "Name fewer moves.",
-            ));
-        }
-        Some(list) => position::read_candidates(&resolved.pos, list)?,
-    };
-    if matches!(
-        resolved.status,
-        Status::Checkmate | Status::Stalemate | Status::InsufficientMaterial
-    ) {
+        params.node.as_ref(),
+    )
+    .await?;
+    let candidates = read_candidates(&resolved.pos, params.candidates.as_deref())?;
+    if let Some(finished) = finished_game(allowed, &resolved) {
         // Nothing to search: answered without starting an engine.
-        return Ok(EngineAnalysis {
-            engine: EngineRef {
-                name: allowed.name().to_owned(),
-                id: allowed.name().to_owned(),
-            },
-            fen: resolved.pos.fen(),
-            status: resolved.status,
-            depth: 0,
-            seldepth: None,
-            nodes: 0,
-            time_ms: 0,
-            partial: false,
-            lines: Vec::new(),
-        });
+        return Ok(finished);
     }
     if !allowed.available() {
         return Err(ToolError::new(
@@ -529,7 +696,45 @@ pub async fn analyze(
     };
     let config = allowed.effective_config(ctx.limits());
     let raw = ctx.pool().search(allowed.name(), &config, job).await?;
-    Ok(analysis_of(allowed, &resolved.pos, resolved.status, &raw))
+    let mut analysis = analysis_of(allowed, &resolved.pos, resolved.status, &raw);
+    if let Some(insert) = insert {
+        analysis.inserted = Some(write_lines(ctx, &analysis, &insert).await?);
+    }
+    Ok(analysis)
+}
+
+/// Writes the lines of an analysis into the study node `insert` names.
+async fn write_lines(
+    ctx: &ToolContext,
+    analysis: &EngineAnalysis,
+    insert: &InsertPlan,
+) -> Result<Inserted, ToolError> {
+    let lines = engine_lines(analysis, insert);
+    let store = ctx.studies().ok_or_else(|| {
+        ToolError::new(
+            ErrorCode::NotConfigured,
+            "This host has no studies folder, so insert cannot write.",
+        )
+        .with_hint("Drop insert, or set the MyChess folder.")
+    })?;
+    let node = insert.node.clone();
+    let expected = insert.expected_revision.clone();
+    let written = chapter::blocking(move || {
+        chapter::insert_engine_lines(
+            &store,
+            &node.study_id,
+            node.chapter,
+            &node.path,
+            &lines,
+            expected.as_deref(),
+        )
+    })
+    .await?;
+    Ok(Inserted {
+        paths: written.paths,
+        revision: written.revision,
+        created: written.created,
+    })
 }
 
 impl EngineListing {

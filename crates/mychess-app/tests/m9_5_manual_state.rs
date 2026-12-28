@@ -32,8 +32,8 @@ fn open(state: &mut AppState, chapter: usize) {
 }
 
 #[test]
-fn catalog_has_fifteen_chapters_in_reading_order() {
-    assert_eq!(CHAPTER_FILES.len(), 15);
+fn catalog_has_sixteen_chapters_in_reading_order() {
+    assert_eq!(CHAPTER_FILES.len(), 16);
     let mut sorted = CHAPTER_FILES;
     sorted.sort_unstable();
     assert_eq!(sorted, CHAPTER_FILES);

@@ -4,7 +4,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use super::{db, endgame, engine, opening, position};
+use super::{chapter, db, endgame, engine, export, jobs, opening, position, review, study};
 
 /// Longest text summary of a result, in bytes (D4733).
 pub const MAX_SUMMARY_BYTES: usize = 2048;
@@ -116,6 +116,46 @@ pub const CATALOG: &[ToolInfo] = &[
         writes: false,
     },
     ToolInfo {
+        name: study::CREATE_NAME,
+        group: Group::Study,
+        writes: true,
+    },
+    ToolInfo {
+        name: study::LIST_NAME,
+        group: Group::Study,
+        writes: false,
+    },
+    ToolInfo {
+        name: study::GET_NAME,
+        group: Group::Study,
+        writes: false,
+    },
+    ToolInfo {
+        name: chapter::CREATE_NAME,
+        group: Group::Study,
+        writes: true,
+    },
+    ToolInfo {
+        name: chapter::ADD_MOVES_NAME,
+        group: Group::Study,
+        writes: true,
+    },
+    ToolInfo {
+        name: chapter::ANNOTATE_NAME,
+        group: Group::Study,
+        writes: true,
+    },
+    ToolInfo {
+        name: chapter::EDIT_NAME,
+        group: Group::Study,
+        writes: true,
+    },
+    ToolInfo {
+        name: export::NAME,
+        group: Group::Study,
+        writes: true,
+    },
+    ToolInfo {
         name: opening::IDENTIFY_NAME,
         group: Group::Opening,
         writes: false,
@@ -178,6 +218,24 @@ pub const CATALOG: &[ToolInfo] = &[
     ToolInfo {
         name: db::PROFILE_NAME,
         group: Group::Db,
+        writes: false,
+    },
+    // `game_review` writes only when `write` is given, which a read-only
+    // host refuses by itself, exactly like `engine_analyze.insert` (spec
+    // table 6.2).
+    ToolInfo {
+        name: review::NAME,
+        group: Group::Review,
+        writes: false,
+    },
+    ToolInfo {
+        name: jobs::STATUS_NAME,
+        group: Group::Review,
+        writes: false,
+    },
+    ToolInfo {
+        name: jobs::CANCEL_NAME,
+        group: Group::Review,
         writes: false,
     },
 ];
@@ -265,6 +323,14 @@ mod tests {
                 "moves_validate",
                 "engine_list",
                 "engine_analyze",
+                "study_create",
+                "study_list",
+                "study_get",
+                "chapter_create",
+                "chapter_add_moves",
+                "chapter_annotate",
+                "chapter_edit",
+                "study_export",
                 "opening_identify",
                 "opening_explore",
                 "opening_novelty",
@@ -277,7 +343,10 @@ mod tests {
                 "db_search_pattern",
                 "db_results",
                 "db_get_game",
-                "player_profile"
+                "player_profile",
+                "game_review",
+                "job_status",
+                "job_cancel"
             ]
         );
         let db = Exposure {
@@ -298,12 +367,29 @@ mod tests {
                 "player_profile"
             ]
         );
-        // A group whose tools are not written yet shows nothing.
-        let none = Exposure {
+        let study = Exposure {
             toolsets: vec![Group::Study],
             read_only: false,
         };
-        assert_eq!(none.names(), Vec::<&str>::new());
+        assert_eq!(
+            study.names(),
+            vec![
+                "study_create",
+                "study_list",
+                "study_get",
+                "chapter_create",
+                "chapter_add_moves",
+                "chapter_annotate",
+                "chapter_edit",
+                "study_export"
+            ]
+        );
+        // With --read-only only the two tools that read are left.
+        let read_only = Exposure {
+            toolsets: vec![Group::Study],
+            read_only: true,
+        };
+        assert_eq!(read_only.names(), vec!["study_list", "study_get"]);
         let position = Exposure {
             toolsets: vec![Group::Position],
             read_only: true,

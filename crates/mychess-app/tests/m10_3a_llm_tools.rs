@@ -349,11 +349,16 @@ fn specs_follow_exposure_allows() {
             .collect();
         assert_eq!(got, want, "{exposure:?}");
     }
-    let none = Exposure {
-        toolsets: vec![Group::Study],
+    // The review group of slice e: the three tools of D4724 and D4725.
+    let review = Exposure {
+        toolsets: vec![Group::Review],
         read_only: false,
     };
-    assert_eq!(llm_tools::specs(&none), vec![]);
+    let names: Vec<String> = llm_tools::specs(&review)
+        .into_iter()
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(names, ["game_review", "job_status", "job_cancel"]);
 }
 
 #[test]

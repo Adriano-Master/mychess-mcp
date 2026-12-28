@@ -30,6 +30,7 @@ A few things to keep in mind while reading:
 12. [Keyboard shortcuts](12-atalhos-de-teclado.md): the complete list, by subject.
 13. [Frequently asked questions and troubleshooting](13-perguntas-frequentes.md): common questions and what to do about an error.
 14. [Glossary](14-glossario.md): what the terms mean.
+15. [LLMs and MCP](15-llms-e-mcp.md): the MCP server, how to connect it to Claude Code and Claude Desktop, what the model reads and writes, and the privacy of your data.
 
 ## Shortcuts to the most common questions
 
@@ -40,6 +41,7 @@ A few things to keep in mind while reading:
 - Play the computer: [Playing](07-jogar.md).
 - Import a large PGN: [Databases](03-bancos-de-dados.md).
 - An error message appeared: [Frequently asked questions and troubleshooting](13-perguntas-frequentes.md).
+- Use MyChess from an AI chat program: [LLMs and MCP](15-llms-e-mcp.md).
 
 ## About this manual
 

@@ -28,7 +28,7 @@ pub use prefs::{DEFAULT_TEXT_SCALE, MAX_TEXT_SCALE, ManualPrefs};
 
 /// The files of the chapters, in reading order. The name is the same in
 /// every language.
-pub const CHAPTER_FILES: [&str; 15] = [
+pub const CHAPTER_FILES: [&str; 16] = [
     "00-indice.md",
     "01-primeiros-passos.md",
     "02-tabuleiro-e-partida.md",
@@ -44,6 +44,7 @@ pub const CHAPTER_FILES: [&str; 15] = [
     "12-atalhos-de-teclado.md",
     "13-perguntas-frequentes.md",
     "14-glossario.md",
+    "15-llms-e-mcp.md",
 ];
 
 /// The most entries the history keeps (spec 4.3).

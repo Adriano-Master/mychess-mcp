@@ -6,8 +6,12 @@ partida (ou análise) com variações, comentários, NAGs e marcações. O forma
 partidas soltas. A ideia vem dos estudos do Lichess, e o arquivo é PGN comum
 para que qualquer programa o leia.
 
-- **Quem grava:** o servidor MCP (`crates/mychess-mcp/src/study/`), M10-1b.
-  A GUI lê o arquivo como PGN comum (Arquivo > Abrir).
+- **Quem grava:** a camada compartilhada `mychess_app::study`
+  (`crates/mychess-app/src/study/`), usada pelas ferramentas de
+  `mychess_app::llm_tools` — hoje pelo servidor MCP e, quando a fatia chegar,
+  pelo painel Assistente. O crate `mychess-mcp` é só a casca (regra
+  `.claude/rules/mcp.md`: ferramenta nova mora em `llm_tools`). A GUI lê o
+  arquivo como PGN comum (Arquivo > Abrir).
 - **Especificação:** [`../specs/m10-1-servidor-mcp.md`](../specs/m10-1-servidor-mcp.md),
   seção 5 e decisões D4711-D4718. ADR:
   [`../adr/0020-servidor-mcp.md`](../adr/0020-servidor-mcp.md).
@@ -30,14 +34,18 @@ pelo servidor.
 
 ## 2. `study_id`
 
-- Gerado a partir do nome do estudo: letras sem acento (decomposição NFKD,
-  marcas removidas), minúsculas ASCII; qualquer sequência de outros caracteres
-  vira um hífen; sem hífen no início nem no fim; até 64 caracteres.
-  `"Najdorf: 6.Bg5!"` → `najdorf-6-bg5`.
+- Gerado a partir do nome do estudo: letras sem acento, minúsculas ASCII;
+  qualquer sequência de outros caracteres vira um hífen; sem hífen no início
+  nem no fim; até 64 caracteres. `"Najdorf: 6.Bg5!"` → `najdorf-6-bg5`.
+  As letras acentuadas são dobradas por uma tabela própria do Latin-1 e do
+  Latin Extended-A (`Índia` → `india`, `Grünfeld` → `grunfeld`), e não por
+  decomposição NFKD: isso cobre todos os idiomas da interface sem acrescentar
+  dependência. Letra fora dessas faixas vira hífen.
 - Vazio depois da limpeza → `study`. Nome reservado do Windows (`con`, `prn`,
   `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`) → sufixo `-study`.
 - Único **sem diferenciar caixa** (sistemas de arquivos do Windows e do
-  macOS): se já existir, acrescenta `-2`, `-3`...
+  macOS): se já existir, acrescenta `-2`, `-3`... O sufixo cabe dentro dos 64
+  caracteres: o radical é cortado para dar lugar a ele.
 - Um `study_id` recebido numa chamada é validado pela mesma regra antes de
   virar caminho: só `[a-z0-9-]`, 1 a 64 caracteres. Nunca contém separador de
   caminho.
@@ -99,6 +107,26 @@ alteradas por `chapter_edit set_tags`.
   sufixo `,24` usado por outros programas não é lido pelo `eval_of`.
 - SAN dentro dos comentários usa letras inglesas (`Nf3`, `O-O`), seja qual for
   o idioma do texto (D4740).
+
+Como as ferramentas tratam um comentário que já existe (D4804):
+
+- O texto é lido em três partes — marcações (`[%cal]`, `[%csl]` e o `[%draw]`
+  no estilo Scid que a GUI grava), comandos que só o servidor escreve
+  (`[%eval]`, `[%clk]`, `[%emt]`) e a prosa. A gravação segue a ordem deste
+  documento: comandos primeiro, prosa depois.
+- `chapter_annotate` com `mode: "set"` troca **só a prosa**: a avaliação e as
+  marcações ficam. `clear_marks` remove só as marcações, nunca a avaliação.
+- Uma marcação nova substitui a que estava na mesma casa, ou a mesma seta nos
+  dois sentidos, em vez de acumular.
+- A avaliação é lida por `mychess_core::comments::embedded_commands`, e não por
+  `eval_of`: este devolve só os centipeões, e o mate (`[%eval #3]`) precisa ser
+  relido do comando.
+- `engine_analyze` com `insert` grava no primeiro lance de cada linha o
+  `[%eval]` e a procedência `"<engine>, depth <n>."` (D4723, D4806). Repetir a
+  análise no mesmo nó **substitui** as duas, em vez de empilhar: a avaliação
+  antiga sai dos comandos e a frase de procedência anterior sai da prosa
+  (`<nome>, depth <número>`, com ou sem ponto final). A prosa que o modelo
+  escreveu é preservada.
 
 ## 4. O arquivo `.study.toml`
 

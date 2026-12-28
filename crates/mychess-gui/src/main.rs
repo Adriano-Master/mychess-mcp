@@ -9,7 +9,6 @@
 
 use anyhow::Context;
 use mychess_gui::cli::{self, Cli};
-use tracing_subscriber::EnvFilter;
 
 fn main() -> anyhow::Result<()> {
     // `--help`, `--version` and wrong options end here with their own exit
@@ -18,11 +17,12 @@ fn main() -> anyhow::Result<()> {
         Ok(cli) => cli,
         Err(error) => error.exit(),
     };
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")),
-        )
-        .init();
+    // `stderr` always, and the file of `--log-file` when there is one: a
+    // program started from the desktop menu has no terminal to read (D5048).
+    let note = mychess_gui::logging::init(cli.log_file.as_deref());
+    if let Some(note) = note {
+        tracing::warn!("{note}");
+    }
     // Where the files live (portable mode moves the configuration too); it
     // must be settled before anything asks for a path.
     let layout = cli::resolve(&cli);

@@ -162,6 +162,9 @@ impl EngineDownloadState {
 #[derive(Debug, Default)]
 pub struct StartState {
     pub(crate) pending: Option<StartInfo>,
+    /// The `MyChess` folder of this run, kept for what needs it after the
+    /// launch (the studies of the assistant); `None` when there is none.
+    pub(crate) root: Option<PathBuf>,
     pub(crate) welcome: Option<WelcomeState>,
     pub(crate) download: Option<EngineDownloadState>,
     pub(crate) tip: Option<u32>,
@@ -169,6 +172,14 @@ pub struct StartState {
 }
 
 impl StartState {
+    /// The `MyChess` folder of this run, as the launch resolved it (the
+    /// user's folder, the portable one or `$MYCHESS_HOME`). `None` when
+    /// there is no place for it, and until the front-end hands it over.
+    #[must_use]
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
     /// The welcome, while it is open.
     #[must_use]
     pub fn welcome(&self) -> Option<&WelcomeState> {

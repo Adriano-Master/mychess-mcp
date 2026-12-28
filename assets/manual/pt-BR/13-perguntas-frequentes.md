@@ -148,6 +148,18 @@ O arquivo de preferências estava danificado. O MyChess guardou uma cópia com a
 
 Veja se não há um diálogo aberto e se o foco não está numa caixa de texto. Alguns atalhos (como `Espaço`) só funcionam fora das caixas de texto. A lista completa está em [Atalhos de teclado](12-atalhos-de-teclado.md).
 
+### Quero ver o que aconteceu por dentro (registro)
+
+O MyChess escreve um registro técnico (em inglês) do que vai acontecendo: avisos, erros, as chamadas de ferramenta do assistente e as requisições ao modelo. Normalmente ele sai no terminal, que não existe quando você abre o programa pelo menu do sistema. Para guardá-lo num arquivo, inicie o programa com `--log-file`:
+
+```sh
+mychess --log-file ~/mychess.log
+```
+
+O arquivo recomeça ao chegar a 5 MB (a metade mais velha fica em `~/mychess.log.1`). Cada chamada de ferramenta do assistente vira uma linha com o nome, o resultado (`ok` ou o código do erro) e o tempo em milissegundos. Para mais detalhe, acrescente a variável de ambiente `RUST_LOG`, por exemplo `RUST_LOG=mychess_app=debug,mychess_llm=debug`.
+
+O registro **não** guarda a sua chave de API, o texto da conversa nem o conteúdo das partidas: só nomes de ferramentas, códigos, tempos e contagens. Ele é útil para anexar a um relato de problema.
+
 ## O que o MyChess não faz
 
 - **Xadrez por correspondência** (Xfcc, relés, e-mail): não será implementado.

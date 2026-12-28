@@ -818,7 +818,10 @@ fn the_tools_refuse_to_run_without_a_context() {
             }
             other => panic!("{name} answered without a context: {other:?}"),
         }
-        assert!(mychess_app::llm_tools::needs_context(name), "{name}");
+        assert!(
+            mychess_app::llm_tools::needs_context(name, &json!({})),
+            "{name}"
+        );
     }
 }
 

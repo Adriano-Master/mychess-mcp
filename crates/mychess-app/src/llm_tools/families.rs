@@ -7,14 +7,23 @@
 
 use serde_json::{Map, Value};
 
+use super::chapter::{
+    ADD_MOVES_NAME, ANNOTATE_NAME, CREATE_NAME as CHAPTER_CREATE_NAME, EDIT_NAME,
+};
 use super::db::{
     GET_GAME_NAME, INFO_NAME, LIST_NAME as DB_LIST_NAME, PROFILE_NAME, RESULTS_NAME,
     SEARCH_HEADER_NAME, SEARCH_MOVES_NAME, SEARCH_PATTERN_NAME, SEARCH_POSITION_NAME,
 };
 use super::endgame::PROBE_NAME;
 use super::engine::{ANALYZE_NAME, LIST_NAME};
+use super::export::NAME as EXPORT_NAME;
+use super::jobs::{CANCEL_NAME, STATUS_NAME};
 use super::opening::{EXPLORE_NAME, IDENTIFY_NAME, NOVELTY_NAME};
 use super::position::{DESCRIBE_NAME, VALIDATE_NAME};
+use super::review::NAME as REVIEW_NAME;
+use super::study::{
+    CREATE_NAME as STUDY_CREATE_NAME, GET_NAME as STUDY_GET_NAME, LIST_NAME as STUDY_LIST_NAME,
+};
 use crate::online::Family;
 
 /// How a tool relates to the online lock.
@@ -49,6 +58,17 @@ pub const FAMILIES: &[(&str, Rule)] = &[
     (NOVELTY_NAME, Rule::Always(Family::Openings)),
     (IDENTIFY_NAME, Rule::Always(Family::Openings)),
     (PROBE_NAME, Rule::Always(Family::Tablebases)),
+    (STUDY_CREATE_NAME, Rule::Free),
+    (STUDY_LIST_NAME, Rule::Free),
+    (STUDY_GET_NAME, Rule::Free),
+    (CHAPTER_CREATE_NAME, Rule::Free),
+    (ADD_MOVES_NAME, Rule::Free),
+    (ANNOTATE_NAME, Rule::Free),
+    (EDIT_NAME, Rule::Free),
+    (EXPORT_NAME, Rule::Free),
+    (REVIEW_NAME, Rule::Always(Family::Engines)),
+    (STATUS_NAME, Rule::Free),
+    (CANCEL_NAME, Rule::Free),
 ];
 
 /// The family `tool` belongs to for a call with these `arguments`, if any.

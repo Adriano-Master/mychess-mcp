@@ -35,6 +35,17 @@ Crie um arquivo vazio portable.flag ao lado do executavel (ou use
 --portable): preferencias, dados e a pasta MyChess ficam dentro da pasta do
 programa. Nao funciona no AppImage (somente leitura).
 
+SERVIDOR MCP (USAR COM UMA IA)
+------------------------------
+Ao lado do programa vem o mychess-mcp, um servidor MCP sem janela que entrega
+as ferramentas do MyChess a um cliente de LLM (Claude Code, Claude Desktop e
+outros): posicoes, lances, engines, bancos, aberturas, finais e estudos.
+Comece conferindo a configuracao:  mychess-mcp --check
+No .deb ele fica em /usr/bin; no .tar.gz, nesta pasta; no AppImage, dentro da
+imagem (chame com ./MyChess-*.AppImage --mcp).
+Claude Code:  claude mcp add --scope user mychess -- mychess-mcp
+Detalhes e privacidade: capitulo "LLMs e MCP" do manual (Ajuda > Manual).
+
 AVISOS (ALFA)
 -------------
 - Versao ALFA: verificada por testes automatizados e poucos testes manuais.

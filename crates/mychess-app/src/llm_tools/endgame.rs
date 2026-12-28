@@ -18,12 +18,13 @@ use serde::{Deserialize, Serialize};
 use super::catalog::clip_summary;
 use super::context::ToolContext;
 use super::error::{ErrorCode, ToolError};
+use super::node::NodeRef;
 
 /// Name of `endgame_probe`.
 pub const PROBE_NAME: &str = "endgame_probe";
 
 /// Description of `endgame_probe` (at most 600 characters).
-pub const PROBE_DESCRIPTION: &str = "Look an endgame up in the Syzygy tablebases: the theoretical result of the position (win, draw, loss, and the cursed or blessed kinds the 50-move rule creates) and of every legal move, best first. Give the position as a FEN or as moves, as position_describe takes it. dtz is the distance to the next capture or pawn move in half moves, NOT a distance to mate: never call it \"mate in N\". online asks the Lichess tablebase, and only works when the user allowed the network.";
+pub const PROBE_DESCRIPTION: &str = "Look an endgame up in the Syzygy tablebases: the theoretical result of the position (win, draw, loss, and the cursed or blessed kinds the 50-move rule creates) and of every legal move, best first. Give the position as a FEN, as moves, or as a study node, as position_describe takes it. dtz is the distance to the next capture or pawn move in half moves, NOT a distance to mate: never call it \"mate in N\". online asks the Lichess tablebase, and only works when the user allowed the network.";
 
 /// Where the answer came from, as the answer writes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -58,6 +59,10 @@ pub struct EndgameProbeParams {
     /// to 1000.
     #[serde(default)]
     pub moves: Option<Vec<String>>,
+    /// A node of a study chapter, instead of `fen` and `moves`: the position
+    /// its line reaches. Excludes `fen` and `moves`.
+    #[serde(default)]
+    pub node: Option<NodeRef>,
     /// Ask the Lichess online tablebase instead of the local files. Only
     /// works when the user allowed the network.
     #[serde(default)]
@@ -260,7 +265,8 @@ pub async fn probe(
     params: &EndgameProbeParams,
 ) -> Result<EndgameReport, ToolError> {
     let moves = params.moves.as_deref().unwrap_or(&[]);
-    let resolved = super::position::resolve(params.fen.as_deref(), moves)?;
+    let resolved =
+        super::node::resolve_ref(ctx, params.fen.as_deref(), moves, params.node.as_ref()).await?;
     let position = resolved.pos;
     let online = params.online.unwrap_or(false);
     if online {

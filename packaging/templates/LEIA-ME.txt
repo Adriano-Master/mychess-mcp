@@ -35,6 +35,16 @@ preferencias, os dados e a pasta MyChess ficam DENTRO desta pasta, e o
 programa nao escreve nada fora dela. Apague o arquivo para usar a pasta
 pessoal do sistema (~/MyChess ou C:\Users\<nome>\MyChess).
 
+SERVIDOR MCP (USAR COM UMA IA)
+------------------------------
+Ao lado do mychess.exe vem o mychess-mcp.exe, um servidor MCP sem janela que
+entrega as ferramentas do MyChess a um cliente de LLM (Claude Code, Claude
+Desktop e outros): posicoes, lances, engines, bancos, aberturas, finais e
+estudos. Comece conferindo a configuracao:  mychess-mcp.exe --check
+Na configuracao do cliente use o caminho completo do mychess-mcp.exe, com as
+barras invertidas dobradas.
+Detalhes e privacidade: capitulo "LLMs e MCP" do manual (Ajuda > Manual).
+
 ENGINES (Stockfish etc.)
 ------------------------
 O pacote Linux inclui o Stockfish 10 (MyChess/Engine/stockfish/, GPL v3, veja

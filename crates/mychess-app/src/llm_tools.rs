@@ -14,21 +14,29 @@
 //! - the online-lock family table ([`FAMILIES`], [`family_for`]);
 //! - [`engine`]: `engine_list` and `engine_analyze`, which need a
 //!   [`ToolContext`] (engines, ceilings, [`EnginePool`]);
+//! - [`review`]: `game_review`, and [`jobs`]: the registry behind it with
+//!   `job_status` and `job_cancel`;
 //! - the generic interface: [`specs`], [`call`] (pure tools) and
 //!   [`call_async`] (all tools).
 
 mod catalog;
+pub mod chapter;
 mod context;
 pub mod db;
 mod dispatch;
 pub mod endgame;
 pub mod engine;
 pub mod error;
+pub mod export;
 mod families;
+pub mod jobs;
 pub mod movetext;
+pub mod node;
 pub mod opening;
 mod pool;
 pub mod position;
+pub mod review;
+pub mod study;
 
 pub(crate) use catalog::clip_chars;
 pub use catalog::{
@@ -46,5 +54,6 @@ pub use db::{
 pub use dispatch::{ToolOutput, ToolSpec, call, call_async, needs_context, specs};
 pub use error::{CallError, ErrorCode, ToolError, ToolErrorBody};
 pub use families::{FAMILIES, Rule, family_for};
+pub use jobs::Jobs;
 pub use opening::{OpeningExploreParams, OpeningTree};
 pub use pool::{EnginePool, IDLE_AFTER, MAX_ALIVE};

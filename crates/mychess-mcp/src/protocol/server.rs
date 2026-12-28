@@ -3,6 +3,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use mychess_app::llm_tools::chapter::{
+    self, AnnotationsApplied, ChapterAddMovesParams, ChapterAnnotateParams, ChapterCreateParams,
+    ChapterCreated, ChapterEditParams, ChapterEdited, MovesAdded,
+};
 use mychess_app::llm_tools::db::{
     self, BaseInfo, BaseListing, DbGetGameParams, DbInfoParams, DbListParams, DbResultsParams,
     DbSearchHeaderParams, DbSearchMovesParams, DbSearchPatternParams, DbSearchPositionParams,
@@ -12,6 +16,10 @@ use mychess_app::llm_tools::endgame::{self, EndgameProbeParams, EndgameReport};
 use mychess_app::llm_tools::engine::{
     self, EngineAnalysis, EngineAnalyzeParams, EngineListParams, EngineListing,
 };
+use mychess_app::llm_tools::export::{self, StudyExport, StudyExportParams};
+use mychess_app::llm_tools::jobs::{
+    self, JobCancelParams, JobCancelled, JobReport, JobStatusParams,
+};
 use mychess_app::llm_tools::opening::{
     self, NoveltyAnswer, OpeningExploreParams, OpeningIdentification, OpeningIdentifyParams,
     OpeningNoveltyParams, OpeningTree,
@@ -19,17 +27,30 @@ use mychess_app::llm_tools::opening::{
 use mychess_app::llm_tools::position::{
     self, MovesValidateParams, MovesValidation, PositionDescribeParams, PositionDescription,
 };
+use mychess_app::llm_tools::review::{self, GameReviewParams, ReviewStarted};
+use mychess_app::llm_tools::study::{
+    self, StudyCreateParams, StudyCreated, StudyGetParams, StudyListParams, StudyListing, StudyView,
+};
 use mychess_app::llm_tools::{CATALOG, CallError, ErrorCode, Exposure, ToolContext, ToolError};
+use rmcp::handler::server::router::prompt::PromptRouter;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::tool::{ToolCallContext, schema_for_output};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ServerCapabilities,
-    ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, Implementation,
+    ListResourceTemplatesResult, ListResourcesResult, PaginatedRequestParams, PromptMessage,
+    ReadResourceRequestParams, ReadResourceResponse, Role, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
-use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
+use rmcp::{
+    ErrorData, RoleServer, ServerHandler, ServiceExt, prompt, prompt_handler, prompt_router, tool,
+    tool_handler, tool_router,
+};
 
+use super::prompts::{
+    AnnotateGameArgs, EndgameStudyArgs, ModelGamesArgs, OpeningStudyArgs, StrategyStudyArgs,
+};
+use super::resources;
 use super::result::{error_result, outcome_label, respond};
 use crate::config::Config;
 use crate::runtime::guard::Guard;
@@ -48,6 +69,7 @@ struct Shared {
 pub struct MyChessServer {
     shared: Arc<Shared>,
     tool_router: ToolRouter<Self>,
+    prompt_router: PromptRouter<Self>,
 }
 
 impl MyChessServer {
@@ -80,6 +102,7 @@ impl MyChessServer {
                 tools: config.tool_context(),
             }),
             tool_router,
+            prompt_router: Self::prompt_router(),
         }
     }
 
@@ -111,7 +134,11 @@ impl MyChessServer {
         &self,
         Parameters(params): Parameters<PositionDescribeParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        respond(position::describe(&params), PositionDescription::summary)
+        // The node of a study needs the host's studies folder (D4752).
+        respond(
+            position::describe_async(&self.shared.tools, &params).await,
+            PositionDescription::summary,
+        )
     }
 
     #[tool(
@@ -150,13 +177,18 @@ impl MyChessServer {
         respond(Ok(engine::list(&self.shared.tools)), EngineListing::summary)
     }
 
+    // `read_only_hint` is false because `insert` writes into a study: the
+    // spec's table annotates the tool RO "without insert", and an MCP
+    // annotation cannot say "only sometimes". A client that auto-approves
+    // read-only tools must not write to a file of the user unasked; under
+    // `--read-only` the tool stays listed and `insert` is refused (D4736).
     #[tool(
         name = "engine_analyze",
         description = engine::ANALYZE_DESCRIPTION,
         output_schema = schema_for_output::<EngineAnalysis>(),
         annotations(
             title = "Analyze with an engine",
-            read_only_hint = true,
+            read_only_hint = false,
             idempotent_hint = false,
             open_world_hint = false
         )
@@ -177,6 +209,192 @@ impl MyChessServer {
             ))),
         };
         respond(outcome, EngineAnalysis::summary)
+    }
+
+    #[tool(
+        name = "study_create",
+        description = study::CREATE_DESCRIPTION,
+        output_schema = schema_for_output::<StudyCreated>(),
+        annotations(
+            title = "Create a study",
+            read_only_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn study_create(
+        &self,
+        Parameters(params): Parameters<StudyCreateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            study::create_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            StudyCreated::summary,
+        )
+    }
+
+    #[tool(
+        name = "study_list",
+        description = study::LIST_DESCRIPTION,
+        output_schema = schema_for_output::<StudyListing>(),
+        annotations(
+            title = "List the studies",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn study_list(
+        &self,
+        Parameters(params): Parameters<StudyListParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            study::list_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            StudyListing::summary,
+        )
+    }
+
+    #[tool(
+        name = "study_get",
+        description = study::GET_DESCRIPTION,
+        output_schema = schema_for_output::<StudyView>(),
+        annotations(
+            title = "Read a study",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn study_get(
+        &self,
+        Parameters(params): Parameters<StudyGetParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            study::get_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            StudyView::summary,
+        )
+    }
+
+    #[tool(
+        name = "chapter_create",
+        description = chapter::CREATE_DESCRIPTION,
+        output_schema = schema_for_output::<ChapterCreated>(),
+        annotations(
+            title = "Add a chapter",
+            read_only_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn chapter_create(
+        &self,
+        Parameters(params): Parameters<ChapterCreateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            chapter::create_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            ChapterCreated::summary,
+        )
+    }
+
+    #[tool(
+        name = "chapter_add_moves",
+        description = chapter::ADD_MOVES_DESCRIPTION,
+        output_schema = schema_for_output::<MovesAdded>(),
+        annotations(
+            title = "Put moves in a chapter",
+            read_only_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn chapter_add_moves(
+        &self,
+        Parameters(params): Parameters<ChapterAddMovesParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            chapter::add_moves_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            MovesAdded::summary,
+        )
+    }
+
+    #[tool(
+        name = "chapter_annotate",
+        description = chapter::ANNOTATE_DESCRIPTION,
+        output_schema = schema_for_output::<AnnotationsApplied>(),
+        annotations(
+            title = "Annotate nodes of a chapter",
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn chapter_annotate(
+        &self,
+        Parameters(params): Parameters<ChapterAnnotateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            chapter::annotate_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            AnnotationsApplied::summary,
+        )
+    }
+
+    #[tool(
+        name = "chapter_edit",
+        description = chapter::EDIT_DESCRIPTION,
+        output_schema = schema_for_output::<ChapterEdited>(),
+        annotations(
+            title = "Edit a chapter",
+            read_only_hint = false,
+            idempotent_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn chapter_edit(
+        &self,
+        Parameters(params): Parameters<ChapterEditParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            chapter::edit_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            ChapterEdited::summary,
+        )
+    }
+
+    #[tool(
+        name = "study_export",
+        description = export::DESCRIPTION,
+        output_schema = schema_for_output::<StudyExport>(),
+        annotations(
+            title = "Export a study to a PGN file",
+            read_only_hint = false,
+            idempotent_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn study_export(
+        &self,
+        Parameters(params): Parameters<StudyExportParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            export::export_async(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            StudyExport::summary,
+        )
     }
 
     #[tool(
@@ -480,19 +698,193 @@ impl MyChessServer {
             PlayerProfile::summary,
         )
     }
+
+    // `game_review` writes into a study when `write` is given, so it is not
+    // read-only; the tool itself refuses a write on a `--read-only` server,
+    // as `engine_analyze.insert` does (spec table 6.2).
+    #[tool(
+        name = "game_review",
+        description = review::DESCRIPTION,
+        output_schema = schema_for_output::<ReviewStarted>(),
+        annotations(
+            title = "Review a game with an engine",
+            read_only_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn game_review(
+        &self,
+        Parameters(params): Parameters<GameReviewParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            review::review(&self.shared.tools, &params)
+                .await
+                .map_err(CallError::from),
+            ReviewStarted::summary,
+        )
+    }
+
+    #[tool(
+        name = "job_status",
+        description = jobs::STATUS_DESCRIPTION,
+        output_schema = schema_for_output::<JobReport>(),
+        annotations(
+            title = "Ask how a job is going",
+            read_only_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn job_status(
+        &self,
+        Parameters(params): Parameters<JobStatusParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            self.shared
+                .tools
+                .jobs()
+                .status(&params)
+                .await
+                .map_err(CallError::from),
+            JobReport::summary,
+        )
+    }
+
+    #[tool(
+        name = "job_cancel",
+        description = jobs::CANCEL_DESCRIPTION,
+        output_schema = schema_for_output::<JobCancelled>(),
+        annotations(
+            title = "Stop a job",
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn job_cancel(
+        &self,
+        Parameters(params): Parameters<JobCancelParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        respond(
+            self.shared
+                .tools
+                .jobs()
+                .cancel(&params)
+                .map_err(CallError::from),
+            JobCancelled::summary,
+        )
+    }
+}
+
+/// The five flows of section 7 (D4737). The text is in
+/// `src/text/prompts/`; the arguments the user filled in are appended to it.
+#[prompt_router]
+// The macro generates a public `<name>_prompt_attr` per prompt, without a
+// doc comment of its own.
+#[allow(missing_docs)]
+impl MyChessServer {
+    /// Build a study of an opening from the user's database and engine.
+    #[prompt(name = "opening_study", title = "Study an opening")]
+    async fn opening_study(
+        &self,
+        Parameters(args): Parameters<OpeningStudyArgs>,
+    ) -> Result<Vec<PromptMessage>, ErrorData> {
+        Ok(vec![PromptMessage::new_text(Role::User, args.message())])
+    }
+
+    /// Review a game with the engine and write the comments into a study.
+    #[prompt(name = "annotate_game", title = "Annotate a game")]
+    async fn annotate_game(
+        &self,
+        Parameters(args): Parameters<AnnotateGameArgs>,
+    ) -> Result<Vec<PromptMessage>, ErrorData> {
+        Ok(vec![PromptMessage::new_text(Role::User, args.message())])
+    }
+
+    /// Build a study of an endgame theme from the tablebases.
+    #[prompt(name = "endgame_study", title = "Study an endgame")]
+    async fn endgame_study(
+        &self,
+        Parameters(args): Parameters<EndgameStudyArgs>,
+    ) -> Result<Vec<PromptMessage>, ErrorData> {
+        Ok(vec![PromptMessage::new_text(Role::User, args.message())])
+    }
+
+    /// Build a study of a structure or theme from model games.
+    #[prompt(name = "strategy_study", title = "Study a structure")]
+    async fn strategy_study(
+        &self,
+        Parameters(args): Parameters<StrategyStudyArgs>,
+    ) -> Result<Vec<PromptMessage>, ErrorData> {
+        Ok(vec![PromptMessage::new_text(Role::User, args.message())])
+    }
+
+    /// Find the games of the user's database that answer a question.
+    #[prompt(name = "model_games", title = "Find model games")]
+    async fn model_games(
+        &self,
+        Parameters(args): Parameters<ModelGamesArgs>,
+    ) -> Result<Vec<PromptMessage>, ErrorData> {
+        Ok(vec![PromptMessage::new_text(Role::User, args.message())])
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
-// The macro also generates `list_tools`, which has no `.await`.
+#[prompt_handler(router = self.prompt_router)]
+// The macros also generate `list_tools`, which has no `.await`.
 #[allow(clippy::unused_async_trait_impl)]
 impl ServerHandler for MyChessServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(
-                "mychess-mcp",
-                env!("CARGO_PKG_VERSION"),
-            ))
-            .with_instructions(INSTRUCTIONS)
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_prompts()
+                .build(),
+        )
+        .with_server_info(Implementation::new(
+            "mychess-mcp",
+            env!("CARGO_PKG_VERSION"),
+        ))
+        .with_instructions(INSTRUCTIONS)
+    }
+
+    /// The fixed resources: the annotation guide (spec section 8, D4738).
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(resources::list())
+    }
+
+    /// The resource templates: the PGN of a study, of a chapter and of a
+    /// game of a database (spec section 8, D4738).
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        Ok(resources::templates())
+    }
+
+    /// Reads one resource. The online-game lock does not apply: nothing here
+    /// analyses a position (D4731).
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        let started = Instant::now();
+        let outcome = resources::read(&self.shared.tools, &request.uri).await;
+        tracing::info!(
+            resource = ?request.uri,
+            result = if outcome.is_ok() { "ok" } else { "error" },
+            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "resource read"
+        );
+        Ok(ReadResourceResponse::Complete(outcome?))
     }
 
     async fn call_tool(

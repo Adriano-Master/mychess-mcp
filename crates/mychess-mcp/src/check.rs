@@ -223,10 +223,7 @@ fn tools(out: &mut String, config: &Config, problems: &mut Vec<String>) {
     );
     let names = config.exposure.names();
     if names.is_empty() {
-        problems.push(
-            "no tool is exposed: --toolsets and --read-only leave nothing (the groups with tools in this version: position)"
-                .to_owned(),
-        );
+        problems.push("no tool is exposed: --toolsets and --read-only leave nothing".to_owned());
     }
     let _ = writeln!(
         out,
@@ -348,7 +345,7 @@ mod tests {
         );
         assert!(text.contains("home:"), "{text}");
         assert!(
-            text.contains("Tools exposed (2 of 17): position_describe, moves_validate"),
+            text.contains("Tools exposed (2 of 28): position_describe, moves_validate"),
             "{text}"
         );
         assert!(text.contains("Result: OK"));
@@ -356,12 +353,19 @@ mod tests {
     }
 
     #[test]
-    fn no_exposed_tool_is_a_problem() {
+    fn every_group_exposes_at_least_one_tool() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(dir.path().join("MyChess")).expect("mkdir");
-        let (text, ok) = report(&config_for(dir.path(), &["--toolsets", "study"]));
-        assert!(!ok, "{text}");
-        assert!(text.contains("no tool is exposed"), "{text}");
+        for group in Group::ALL {
+            let (text, _) = report(&config_for(dir.path(), &["--toolsets", group.as_str()]));
+            assert!(!text.contains("no tool is exposed"), "{group}: {text}");
+        }
+        let (text, ok) = report(&config_for(dir.path(), &["--toolsets", "review"]));
+        assert!(ok, "{text}");
+        assert!(
+            text.contains("Tools exposed (3 of 28): game_review, job_status, job_cancel"),
+            "{text}"
+        );
     }
 
     #[test]
