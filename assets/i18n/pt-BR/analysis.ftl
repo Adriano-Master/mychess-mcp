@@ -3,7 +3,7 @@
 
 pane-analysis = Análise
 menu-view-pane-analysis = Análise
-action-toggle-analysis-pane = Mostrar ou ocultar a janela de análise
+action-toggle-analysis-pane = Mostrar ou ocultar o painel de análise
 
 analysis-empty = Nenhuma engine em execução. Inicie uma em Ferramentas > Engines...
 

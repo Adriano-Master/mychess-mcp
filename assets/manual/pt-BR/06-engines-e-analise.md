@@ -61,7 +61,7 @@ Com a engine selecionada, **Opções UCI...** abre a lista de opções que a eng
 
 ## O painel de análise
 
-Abra com **Ferramentas > Janela de análise** (`Ctrl+Shift+Y`) ou **Visualizar > Painéis > Análise**. Cada engine em execução aparece em uma seção. A engine analisa a posição do tabuleiro e se atualiza quando você muda de lance.
+Abra com **Ferramentas > Análise** (`Ctrl+Shift+Y`) ou **Visualizar > Painéis > Análise**. Cada engine em execução aparece em uma seção. A engine analisa a posição do tabuleiro e se atualiza quando você muda de lance.
 
 ### Ler as linhas
 
@@ -104,6 +104,8 @@ As **setas da engine** desenham no tabuleiro os lances sugeridos. O botão **Set
 - **Sequência**: a variante principal desenhada como uma série de setas, para as **Sequência: os dois lados**, **lances das brancas** ou **lances das pretas** (e **Lances na sequência** define o comprimento).
 
 **Visualizar > Numerar as setas da engine** (`Ctrl+Shift+M`) coloca um número em cada seta. **Clicar na seta joga o lance** faz o clique em uma seta jogar aquele lance.
+
+O **gráfico da partida** (**Ferramentas > Gráfico da partida**, `Ctrl+Shift+G`) desenha a partida inteira: a avaliação de cada lance, o tempo gasto, ou os dois juntos. Ele lê os valores gravados na partida (`[%eval]`, `[%emt]`, `[%clk]`) — que a anotação automática e o relatório da partida escrevem —, então uma partida sem esses dados mostra o gráfico vazio. Clicar no gráfico leva o tabuleiro àquele lance.
 
 ## Várias linhas (MultiPV)
 
@@ -274,7 +276,7 @@ Como as engines e as tablebases, o assistente fica bloqueado durante uma partida
 
 ## Limites
 
-- O MyChess **não tem** gráfico de pontuação (avaliação) nem semáforo MultiPV. O relatório da partida e a barra de avaliação cobrem o mesmo propósito.
+- O MyChess **não tem** o semáforo MultiPV do Scid. A barra de avaliação e o gráfico da partida cobrem o mesmo propósito.
 - A tablebase Syzygy não informa a distância ao mate (DTM). Só a fonte online dá esse valor, e só para algumas posições.
 - Durante uma partida online (Lichess ou FICS), engines, o assistente de IA e as demais ferramentas de ajuda ficam bloqueados.
 

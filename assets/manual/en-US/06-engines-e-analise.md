@@ -61,7 +61,7 @@ With the engine selected, **UCI options...** opens the list of options the engin
 
 ## The analysis panel
 
-Open it with **Tools > Analysis window** (`Ctrl+Shift+Y`) or **View > Panes > Analysis**. Every running engine appears in a section. The engine analyzes the position on the board and refreshes itself when you move to another move.
+Open it with **Tools > Analysis** (`Ctrl+Shift+Y`) or **View > Panes > Analysis**. Every running engine appears in a section. The engine analyzes the position on the board and refreshes itself when you move to another move.
 
 ### Reading the lines
 
@@ -104,6 +104,8 @@ The **engine arrows** draw the suggested moves on the board. The **Arrows** butt
 - **Sequence**: the main line drawn as a series of arrows, for **Sequence: both sides**, **Sequence: White's moves** or **Sequence: Black's moves** (and **Moves in the sequence** sets the length).
 
 **View > Number the engine arrows** (`Ctrl+Shift+M`) puts a number on each arrow. **Click an arrow to play its move** makes a click on an arrow play that move.
+
+The **game graph** (**Tools > Game graph**, `Ctrl+Shift+G`) draws the whole game: the evaluation of each move, the time spent on it, or both together. It reads the values stored in the game (`[%eval]`, `[%emt]`, `[%clk]`) — the ones automatic annotation and the game report write — so a game without them shows an empty graph. Clicking the graph takes the board to that move.
 
 ## Several lines (MultiPV)
 
@@ -274,7 +276,7 @@ Like the engines and the tablebases, the assistant is blocked during a game on L
 
 ## Limits
 
-- MyChess **has no** score (evaluation) graph and no MultiPV traffic lights. The game report and the evaluation bar serve the same purpose.
+- MyChess **has no** MultiPV traffic lights. The evaluation bar and the game graph serve the same purpose.
 - The Syzygy tablebase does not give the distance to mate (DTM). Only the online source gives that value, and only for some positions.
 - During an online game (Lichess or FICS), engines and assistance tools are blocked.
 

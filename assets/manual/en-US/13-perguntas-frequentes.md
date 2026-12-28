@@ -163,7 +163,6 @@ The log does **not** keep your API key, the text of the conversation or the cont
 ## What MyChess does not do
 
 - **Correspondence chess** (Xfcc, relays, e-mail): will not be implemented.
-- **Score (evaluation) graph** of the game: does not exist. Use the [game report](06-engines-e-analise.md) and the evaluation bar.
 - **MultiPV traffic lights**: do not exist.
 - **CQL**, the search language of Scid vs PC: will not be implemented; the search for [tactics and patterns](04-buscas.md) takes its place.
 - **Chess variants** (King of the Hill, Crazyhouse...): are not supported.

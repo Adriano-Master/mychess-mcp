@@ -156,11 +156,15 @@ fn the_menu_entries_of_the_panel_exist_in_both_languages() {
     }
     let en = I18n::new(Language::EnUs);
     let pt = I18n::new(Language::PtBr);
-    assert_eq!(en.tr("menu-tools-analysis-window"), "Analysis window");
-    assert_eq!(
-        pt.tr("menu-tools-analysis-window"),
-        "Janela de an\u{e1}lise"
-    );
+    // One pane, one name (spec M9-7 D4615): the item of Tools, the item of
+    // View > Panes and the title of the pane itself read the same.
+    for i18n in [&en, &pt] {
+        assert_eq!(
+            i18n.tr("menu-tools-analysis-window"),
+            i18n.tr("pane-analysis")
+        );
+        assert_eq!(i18n.tr("menu-view-pane-analysis"), i18n.tr("pane-analysis"));
+    }
     assert_ne!(en.tr("pane-analysis"), "pane-analysis");
     assert_ne!(pt.tr("pane-analysis"), "pane-analysis");
 }

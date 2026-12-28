@@ -163,7 +163,6 @@ O registro **não** guarda a sua chave de API, o texto da conversa nem o conteú
 ## O que o MyChess não faz
 
 - **Xadrez por correspondência** (Xfcc, relés, e-mail): não será implementado.
-- **Gráfico de pontuação (avaliação)** da partida: não existe. Use o [relatório da partida](06-engines-e-analise.md) e a barra de avaliação.
 - **Semáforo MultiPV**: não existe.
 - **CQL**, a linguagem de busca do Scid vs PC: não será implementada; no lugar há a busca de [táticas e padrões](04-buscas.md).
 - **Variantes de xadrez** (Rei da Colina, Crazyhouse...): não são suportadas.

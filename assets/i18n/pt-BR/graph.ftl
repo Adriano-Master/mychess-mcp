@@ -3,8 +3,8 @@
 
 pane-graph = Gráfico da partida
 menu-view-pane-graph = Gráfico da partida
-menu-tools-graph = Gráfico de pontuação
-action-toggle-graph-pane = Mostrar ou ocultar o gráfico de pontuação
+menu-tools-graph = Gráfico da partida
+action-toggle-graph-pane = Mostrar ou ocultar o gráfico da partida
 
 # Auto, Score, Time, Score Combo, Time Combo
 graph-kind-auto = Automático

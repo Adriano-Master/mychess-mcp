@@ -5,13 +5,13 @@
 //! "Analysis windows" holds analysis only. Headless: the menus are pure data.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::too_many_lines)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use mychess_app::Action;
+use mychess_app::{Action, PaneKind};
 use mychess_gui::i18n::{I18n, Language};
 use mychess_gui::windows::menu_bar::{Label, MenuEntry, MenuSpec, menu_specs};
 use mychess_gui::windows::ribbon::groups;
-use mychess_gui::{Shell, ViewOptions};
+use mychess_gui::{Message, Shell, UiMessage, ViewOptions};
 
 type Groups = Vec<(Option<&'static str>, Vec<String>)>;
 type Layout = Vec<(&'static str, Groups)>;
@@ -372,7 +372,7 @@ fn collect_keys(entries: &[MenuEntry], out: &mut BTreeSet<String>) {
 }
 
 #[test]
-fn every_menu_title_group_and_command_has_text_in_both_languages() {
+fn every_menu_title_group_and_command_has_text_in_every_language() {
     let shell = Shell::new(None);
     let mut keys = BTreeSet::new();
     for spec in specs(&shell) {
@@ -380,7 +380,9 @@ fn every_menu_title_group_and_command_has_text_in_both_languages() {
         collect_keys(&spec.entries, &mut keys);
     }
     assert!(keys.contains("menu-database") && keys.contains("menu-db-compact"));
-    for language in [Language::EnUs, Language::PtBr] {
+    // Every language the application offers, not only the two it is written
+    // in: a menu key missing from es-ES or fr-FR shows the key itself.
+    for language in Language::ALL {
         let i18n = I18n::new(language);
         for key in &keys {
             assert!(i18n.has(key), "{key} missing in {language:?}");
@@ -395,12 +397,33 @@ fn every_menu_title_group_and_command_has_text_in_both_languages() {
 
 #[test]
 fn dialogs_use_three_dots_and_no_item_keeps_the_unicode_ellipsis() {
-    for language in [Language::EnUs, Language::PtBr] {
+    for language in Language::ALL {
         let i18n = I18n::new(language);
         for key in ["menu-view-theme", "menu-view-sounds", "menu-db-compact"] {
             let text = i18n.tr(key);
             assert!(text.ends_with("..."), "{key}: {text}");
-            assert!(!text.contains('\u{2026}'), "{key}: {text}");
+        }
+    }
+}
+
+/// D4610 states one convention for the whole menu, so the check is over every
+/// title, group and command, not over the handful of keys the audit found.
+#[test]
+fn no_menu_text_uses_the_unicode_ellipsis() {
+    let shell = Shell::new(None);
+    let mut keys = BTreeSet::new();
+    for spec in specs(&shell) {
+        keys.insert(spec.label_key.to_owned());
+        collect_keys(&spec.entries, &mut keys);
+    }
+    for language in Language::ALL {
+        let i18n = I18n::new(language);
+        for key in &keys {
+            let text = i18n.tr(key);
+            assert!(
+                !text.contains('\u{2026}'),
+                "{key} in {language:?} uses the Unicode ellipsis: {text}"
+            );
         }
     }
 }
@@ -518,4 +541,109 @@ fn the_ribbon_shows_the_groups_of_the_database_tab_in_order() {
         .map(|(_, items)| items.len())
         .sum::<usize>();
     assert_eq!(buttons, commands);
+}
+
+/// Every command of a menu: its menu, its key, and the pane it toggles when
+/// it is one.
+fn commands(
+    menu: &'static str,
+    entries: &[MenuEntry],
+    out: &mut Vec<(&'static str, String, Option<PaneKind>)>,
+) {
+    for entry in entries {
+        match entry {
+            MenuEntry::Item { label, action, .. } => {
+                let Label::Key(key) = label else { continue };
+                let pane = match action {
+                    Some(Message::Ui(UiMessage::TogglePane(kind))) => Some(*kind),
+                    _ => None,
+                };
+                out.push((menu, (*key).to_owned(), pane));
+            }
+            MenuEntry::Submenu { entries, .. } => commands(menu, entries, out),
+            _ => {}
+        }
+    }
+}
+
+/// Spec M9-7, section 5: no two commands show the same text in two menus,
+/// except the aliases the spec blesses. The audit's complaint 6 was not the
+/// duplicated path but the two names for one panel ("Score graph" against
+/// "Game graph"), so the check is on the **text**, in every language, and an
+/// alias has to carry the same name wherever it appears.
+#[test]
+fn only_the_blessed_aliases_show_the_same_text_twice() {
+    // File shows "Clear the Clipbase" in place of "Close database" while the
+    // Clipbase is current, and Database > Clipbase shows it too. Closing the
+    // Clipbase is resetting it (D507), so the two are the same command.
+    let clipbase: BTreeSet<&str> = ["menu-file-clear-clipbase", "menu-edit-clipbase-clear"].into();
+    let shell = Shell::new(None);
+    let mut all = Vec::new();
+    for spec in specs(&shell) {
+        commands(spec.label_key, &spec.entries, &mut all);
+    }
+    let pane_of: BTreeMap<&str, Option<PaneKind>> =
+        all.iter().map(|(_, k, p)| (k.as_str(), *p)).collect();
+
+    for language in Language::ALL {
+        let i18n = I18n::new(language);
+        // Each text with the menus and the keys that carry it. The criterion
+        // is the same text in **two menus**: inside one menu the repeated
+        // text is the "(none)" of an empty submenu, which is no command.
+        let mut by_text: BTreeMap<String, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+        for (menu, key, _) in &all {
+            let at = by_text.entry(i18n.tr(key)).or_default();
+            at.0.insert(menu);
+            at.1.insert(key.as_str());
+        }
+        for (text, (menus, keys)) in by_text {
+            if menus.len() < 2 {
+                continue;
+            }
+            if keys.iter().copied().collect::<BTreeSet<_>>() == clipbase {
+                continue;
+            }
+            // A panel reached from two menus: the same panel, so the same
+            // message (D4609) and, from now on, the same name.
+            let first = keys.first().copied().expect("a key");
+            let pane = pane_of[first];
+            assert!(
+                pane.is_some() && keys.iter().all(|k| pane_of[k] == pane),
+                "{language:?}: \"{text}\" names {keys:?}, which are not one panel"
+            );
+        }
+    }
+}
+
+/// D4609 requires an alias to send the same message. Checked by the panel it
+/// toggles: two keys that carry the same name must toggle the same panel, and
+/// every panel reached from two menus must be reached by the same message.
+#[test]
+fn a_panel_reached_from_two_menus_is_toggled_by_the_same_message() {
+    let shell = Shell::new(None);
+    let mut all = Vec::new();
+    for spec in specs(&shell) {
+        commands(spec.label_key, &spec.entries, &mut all);
+    }
+    let mut by_pane: HashMap<PaneKind, BTreeSet<String>> = HashMap::new();
+    for (_, key, pane) in &all {
+        if let Some(pane) = pane {
+            by_pane.entry(*pane).or_default().insert(key.clone());
+        }
+    }
+    // The two paths of the spec: Tools and View > Panes (D4609).
+    for pane in [
+        PaneKind::Analysis,
+        PaneKind::Graph,
+        PaneKind::Tree,
+        PaneKind::Book,
+    ] {
+        let keys = by_pane.get(&pane).unwrap_or_else(|| panic!("{pane:?}"));
+        assert!(keys.len() >= 2, "{pane:?} has only {keys:?}");
+        for language in Language::ALL {
+            let i18n = I18n::new(language);
+            let names: BTreeSet<String> = keys.iter().map(|k| i18n.tr(k)).collect();
+            assert_eq!(names.len(), 1, "{pane:?} in {language:?}: {names:?}");
+        }
+    }
 }

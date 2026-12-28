@@ -3,7 +3,7 @@
 
 pane-analysis = Analysis
 menu-view-pane-analysis = Analysis
-action-toggle-analysis-pane = Show or hide the analysis window
+action-toggle-analysis-pane = Show or hide the analysis pane
 
 analysis-empty = No engine is running. Start one with Tools > Engines...
 

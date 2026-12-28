@@ -3,8 +3,8 @@
 
 pane-graph = Game graph
 menu-view-pane-graph = Game graph
-menu-tools-graph = Score graph
-action-toggle-graph-pane = Show or hide the score graph
+menu-tools-graph = Game graph
+action-toggle-graph-pane = Show or hide the game graph
 
 # Auto, Score, Time, Score Combo, Time Combo
 graph-kind-auto = Auto

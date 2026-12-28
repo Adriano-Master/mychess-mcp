@@ -3,7 +3,7 @@
 
 pane-analysis = Analyse
 menu-view-pane-analysis = Analyse
-action-toggle-analysis-pane = Afficher ou masquer la fenêtre d'analyse
+action-toggle-analysis-pane = Afficher ou masquer le panneau d'analyse
 
 analysis-empty = Aucun moteur n'est en marche. Démarrez-en un avec Outils > Moteurs...
 

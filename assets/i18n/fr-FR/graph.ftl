@@ -3,8 +3,8 @@
 
 pane-graph = Graphique de la partie
 menu-view-pane-graph = Graphique de la partie
-menu-tools-graph = Graphique des scores
-action-toggle-graph-pane = Afficher ou masquer le graphique des scores
+menu-tools-graph = Graphique de la partie
+action-toggle-graph-pane = Afficher ou masquer le graphique de la partie
 
 # Auto, Score, Time, Score Combo, Time Combo
 graph-kind-auto = Auto

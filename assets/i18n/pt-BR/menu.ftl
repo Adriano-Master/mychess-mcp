@@ -110,7 +110,7 @@ menu-file-open-recent-clear = Limpar lista
 menu-file-read-only = Somente leitura
 
 # Spec M4-4: the analysis panel entry of the Tools menu.
-menu-tools-analysis-window = Janela de análise
+menu-tools-analysis-window = Análise
 
 # Spec M4-5: barra de avaliação, semáforo e setas da engine (menu Exibir).
 menu-view-evalbar = Barra de avaliação
