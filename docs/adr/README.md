@@ -26,6 +26,7 @@ escolha, as alternativas consideradas e as consequências.
 | [0019](0019-engine-baixada-a-pedido.md) | A engine (Stockfish) é baixada a pedido do usuário, com SHA-256 fixado, e não embarcada nos pacotes | aceita pelo dono (2026-12-24) |
 | [0020](0020-servidor-mcp.md) | Servidor MCP `mychess-mcp` para LLMs: binário stdio sobre `rmcp` (protocolo 2026-07-28), estudos em PGN endereçados por caminho de lances, ferramentas fundamentadas (lances validados, avaliação só da engine), caixa de areia, SI4 só leitura | proposta (2026-10-30) |
 | [0021](0021-assistente-llm-no-app.md) | Assistente de IA dentro do MyChess: o app como cliente de LLM (crate `mychess-llm`, Anthropic e compatíveis com OpenAI/Ollama), conversa só acrescentada, ferramentas compartilhadas com o `mychess-mcp` em `mychess_app::llm_tools` | proposta (2026-10-30) |
+| [0022](0022-modo-ao-vivo-mcp-http.md) | Modo ao vivo: a janela aberta do MyChess como servidor MCP por HTTP local (`127.0.0.1`, desligado por padrão, token por execução), adaptador no crate novo `mychess-mcp-server` e ferramentas do grupo `window` | proposta (2026-12-28) |
 
 Para registrar uma nova decisão: copie o formato de uma ADR existente, use o
 próximo número e adicione a linha nesta tabela. Para mudar uma decisão, escreva
