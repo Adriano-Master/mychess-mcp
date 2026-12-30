@@ -162,6 +162,21 @@ fn ticks_are_capped() {
     assert!(a.minor_ticks().count() <= MAX_TICKS);
 }
 
+/// Regression: a step of 0.001 on an axis around 4.5e7 asks for more ticks
+/// than `f32` can tell apart (the floats there are 4 apart), and `ticks` used
+/// to yield the same position thousands of times in a row. Found by the
+/// property test, whose seed is in `tests/proptest-regressions/`.
+#[test]
+fn a_step_finer_than_the_floats_does_not_repeat_a_tick() {
+    let a = axis(45_377.375, 45_377.375 + 91_826.04, 0.001);
+    let t: Vec<f32> = a.ticks(0.001).collect();
+    assert!(!t.is_empty());
+    assert!(
+        t.windows(2).all(|w| w[0] < w[1]),
+        "two ticks of the same position"
+    );
+}
+
 #[test]
 fn ticks_with_invalid_step_or_range_are_empty() {
     let a = axis(0.0, 10.0, 1.0);

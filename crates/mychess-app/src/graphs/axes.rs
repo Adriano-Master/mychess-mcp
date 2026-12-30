@@ -51,8 +51,15 @@ pub struct Axis {
 }
 
 impl Axis {
-    /// The positions `k * step` inside the axis, in increasing order, at most
-    /// [`MAX_TICKS`]. Empty for a non positive or non finite `step`.
+    /// The positions `k * step` inside the axis, in **strictly** increasing
+    /// order, at most [`MAX_TICKS`]. Empty for a non positive or non finite
+    /// `step`.
+    ///
+    /// A tiny step on a far-from-zero axis asks for more ticks than `f32`
+    /// can tell apart (near 4.5e7 the floats are 4 apart, so a step of
+    /// 0.001 would repeat the same position thousands of times): the product
+    /// is taken in `f64` and a position that does not advance is dropped, so
+    /// the caller never draws the same grid line twice.
     pub fn ticks(&self, step: f32) -> impl Iterator<Item = f32> + use<> {
         let ok = step.is_finite() && step > 0.0 && self.min.is_finite() && self.max.is_finite();
         let first = if ok {
@@ -70,7 +77,24 @@ impl Axis {
         } else {
             0
         };
-        (0..count.min(MAX_TICKS)).map(move |i| (first + i as i64) as f32 * step)
+        let step = f64::from(step);
+        let mut previous = f32::NEG_INFINITY;
+        (0..count.min(MAX_TICKS)).filter_map(move |i| {
+            // The index came from `count`, which is the span of the two
+            // bounds: the sum stays inside `i64`.
+            let at = first.saturating_add(i64::try_from(i).unwrap_or(i64::MAX));
+            #[allow(clippy::cast_precision_loss)] // the axis itself is `f32`
+            let value = at as f64 * step;
+            #[allow(clippy::cast_possible_truncation)] // the axis itself is `f32`
+            let tick = value as f32;
+            // The comparison is on what is yielded, not on the `f64` behind
+            // it: two positions the axis cannot tell apart are one tick.
+            if tick <= previous {
+                return None;
+            }
+            previous = tick;
+            Some(tick)
+        })
     }
 
     /// Positions of the labels.
