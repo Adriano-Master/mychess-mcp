@@ -1,6 +1,11 @@
-//! Command line, MyChess folder and the settings read from the app (spec 4).
+//! Server options, MyChess folder and the settings read from the app (spec 4).
 //!
-//! Precedence: argument > environment (`MYCHESS_HOME`) > the app's
+//! [`Options`] is what a host asks the server for. The `mychess-mcp` binary
+//! fills it from its command line; the MyChess window fills it from the
+//! preferences when the live mode is on (ADR 0022). Nothing here knows about
+//! `clap`.
+//!
+//! Precedence: option > environment (`MYCHESS_HOME`) > the app's
 //! preferences > default. The server only **reads** `preferences.toml` and
 //! `engines.toml`; it never writes them and never looks at the `[online]`
 //! section (D4705, D4707).
@@ -9,10 +14,12 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use clap::{Parser, ValueEnum};
 use mychess_app::engines::{EngineDraft, EngineList, Protocol, RunDefaults, load_engine_list};
+/// Re-exported so a host can fill [`Options::toolsets`] without depending on
+/// `mychess-app` itself.
+pub use mychess_app::llm_tools::Group;
 use mychess_app::llm_tools::{
-    AllowedBase, AllowedEngine, BaseFormat, EcoHandle, EngineLimits, EnginePool, Exposure, Group,
+    AllowedBase, AllowedEngine, BaseFormat, EcoHandle, EngineLimits, EnginePool, Exposure,
     OnlineTables, TablebaseHandle, ToolContext, executable_exists, unique_base_id,
 };
 use mychess_app::online::{MarkerInfo, marker_path, read_marker};
@@ -44,97 +51,45 @@ pub const DEFAULT_MAX_SEARCH_SECS: u32 = 30;
 /// The largest value `--max-search-secs` accepts.
 pub const MAX_SEARCH_SECS_LIMIT: u32 = 120;
 
-/// A tool group as written on the command line (`--toolsets`).
+/// What a host asks the server for (spec 4.1).
 ///
-/// `mychess_app::llm_tools::Group` cannot derive `clap::ValueEnum` (the app has
-/// no `clap`), so the command line has this twin; [`From`] converts. The
-/// names and help texts are the ones the CLI always had.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum GroupArg {
-    /// Position facts and move validation.
-    Position,
-    /// Engine analysis (slice c).
-    Engine,
-    /// Study authoring (slice b).
-    Study,
-    /// Opening identification and exploration (slices c and d).
-    Opening,
-    /// Endgame tablebases (slice c).
-    Endgame,
-    /// Databases (slice d).
-    Db,
-    /// Game review and jobs (slice e).
-    Review,
-}
-
-impl From<GroupArg> for Group {
-    fn from(arg: GroupArg) -> Self {
-        match arg {
-            GroupArg::Position => Group::Position,
-            GroupArg::Engine => Group::Engine,
-            GroupArg::Study => Group::Study,
-            GroupArg::Opening => Group::Opening,
-            GroupArg::Endgame => Group::Endgame,
-            GroupArg::Db => Group::Db,
-            GroupArg::Review => Group::Review,
-        }
-    }
-}
-
-/// The command line (spec 4.1).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Parser)]
-#[command(
-    name = "mychess-mcp",
-    version,
-    about = "MCP server that lets LLM clients use MyChess (stdio transport)"
-)]
-pub struct Cli {
-    /// MyChess folder owner: replaces the user's home folder, like `$MYCHESS_HOME`
-    /// (the folder used is `<DIR>/MyChess`). Default: the same folder as the app.
-    #[arg(long, value_name = "DIR")]
+/// The `mychess-mcp` binary fills this from its command line (`Cli::options`),
+/// and the MyChess window from the `[live]` preferences (ADR 0022). Field
+/// names and defaults are the ones the command line always had; a `None` or
+/// empty field means "the default of the spec", resolved by
+/// [`Config::resolve`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Options {
+    /// MyChess folder owner: replaces the user's home folder, like
+    /// `$MYCHESS_HOME` (the folder used is `<DIR>/MyChess`).
     pub home: Option<PathBuf>,
     /// Portable mode, as in the app: use the folder next to the executable.
-    #[arg(long)]
     pub portable: bool,
-    /// Extra folder the server may READ (databases, books, PGN files); repeatable.
-    #[arg(long = "allow-dir", value_name = "DIR")]
-    pub allow_dir: Vec<PathBuf>,
-    /// Extra folder the server may WRITE (exported studies); repeatable.
-    #[arg(long = "write-dir", value_name = "DIR")]
-    pub write_dir: Vec<PathBuf>,
+    /// Extra folders the server may READ (databases, books, PGN files).
+    pub allow_dirs: Vec<PathBuf>,
+    /// Extra folders the server may WRITE (exported studies).
+    pub write_dirs: Vec<PathBuf>,
     /// Hide every tool that writes (studies become read-only).
-    #[arg(long = "read-only")]
     pub read_only: bool,
-    /// Tool groups to expose, comma separated (default: all).
-    #[arg(long, value_delimiter = ',', value_name = "LIST")]
-    pub toolsets: Vec<GroupArg>,
-    /// Default engine, by the name in engines.toml. Used from slice c.
-    #[arg(long, value_name = "NAME")]
+    /// Tool groups to expose; empty means all of them.
+    pub toolsets: Vec<Group>,
+    /// Default engine, by the name in `engines.toml`.
     pub engine: Option<String>,
-    /// Ceiling of threads per engine (default: half the cores, at most 8). Used from slice c.
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=1024))]
+    /// Ceiling of threads per engine (default: half the cores, at most 8).
     pub threads: Option<u32>,
-    /// Ceiling of hash per engine in MiB (default 256). Used from slice c.
-    #[arg(long = "hash-mb", value_name = "N", value_parser = clap::value_parser!(u32).range(1..=1_048_576))]
+    /// Ceiling of hash per engine in MiB (default [`DEFAULT_HASH_MB`]).
     pub hash_mb: Option<u32>,
-    /// Ceiling of one engine search in seconds (default 30, at most 120). Used from slice c.
-    #[arg(long = "max-search-secs", value_name = "N", value_parser = clap::value_parser!(u32).range(1..=120))]
+    /// Ceiling of one engine search in seconds (default
+    /// [`DEFAULT_MAX_SEARCH_SECS`], at most [`MAX_SEARCH_SECS_LIMIT`]).
     pub max_search_secs: Option<u32>,
-    /// Opening (.eco) file. Default: the one in the app's preferences. Used from slice c.
-    #[arg(long = "eco-file", value_name = "FILE")]
+    /// Opening (`.eco`) file. Default: the one in the app's preferences.
     pub eco_file: Option<PathBuf>,
-    /// Extra Syzygy tablebase folder; repeatable. Used from slice c.
-    #[arg(long = "syzygy-dir", value_name = "DIR")]
-    pub syzygy_dir: Vec<PathBuf>,
-    /// Allow the online Lichess tablebase (the only network use). Used from slice c.
-    #[arg(long = "allow-network")]
+    /// Extra Syzygy tablebase folders.
+    pub syzygy_dirs: Vec<PathBuf>,
+    /// Allow the online Lichess tablebase (the only network use).
     pub allow_network: bool,
     /// Also write the log to this file (restarted at 5 MiB).
-    #[arg(long = "log-file", value_name = "FILE")]
     pub log_file: Option<PathBuf>,
-    /// Show the resolved configuration and exit (exit code 1 when something is wrong).
-    #[arg(long)]
-    pub check: bool,
 }
 
 /// Where an engine of the list comes from.
@@ -284,21 +239,21 @@ impl Config {
     /// Resolves the configuration from the real environment (a few `stat`
     /// calls; in portable mode it may create the folder next to the program).
     #[must_use]
-    pub fn from_cli(cli: &Cli) -> Config {
-        Self::resolve(cli, detect_inputs(cli.portable))
+    pub fn from_options(options: &Options) -> Config {
+        Self::resolve(options, detect_inputs(options.portable))
     }
 
     /// Resolves the configuration from injected facts (for tests).
     #[must_use]
-    pub fn resolve(cli: &Cli, mut inputs: LayoutInputs) -> Config {
+    pub fn resolve(options: &Options, mut inputs: LayoutInputs) -> Config {
         let mut problems = Vec::new();
-        if let Some(home) = &cli.home {
+        if let Some(home) = &options.home {
             match std::path::absolute(home) {
                 Ok(home) => inputs.env_home = Some(home),
                 Err(e) => problems.push(format!("--home {}: {}", home.display(), e.kind())),
             }
         }
-        inputs.force_portable = cli.portable;
+        inputs.force_portable = options.portable;
         let layout = resolve_layout(&inputs, is_writable_dir);
         let config_dir = layout
             .dirs
@@ -311,24 +266,20 @@ impl Config {
             layout_mode: layout.mode,
             layout_warnings: layout.warnings,
             config_dir,
-            allow_dirs: cli.allow_dir.clone(),
-            write_dirs: cli.write_dir.clone(),
+            allow_dirs: options.allow_dirs.clone(),
+            write_dirs: options.write_dirs.clone(),
             exposure: Exposure {
-                toolsets: cli
-                    .toolsets
-                    .iter()
-                    .map(|group| Group::from(*group))
-                    .collect(),
-                read_only: cli.read_only,
+                toolsets: options.toolsets.clone(),
+                read_only: options.read_only,
             },
-            engine: cli.engine.clone(),
-            threads: cli.threads.unwrap_or_else(default_threads),
-            hash_mb: cli.hash_mb.unwrap_or(DEFAULT_HASH_MB),
-            max_search_secs: cli.max_search_secs.unwrap_or(DEFAULT_MAX_SEARCH_SECS),
-            eco_file: cli.eco_file.clone(),
-            syzygy_dirs: cli.syzygy_dir.clone(),
-            allow_network: cli.allow_network,
-            log_file: cli.log_file.clone(),
+            engine: options.engine.clone(),
+            threads: options.threads.unwrap_or_else(default_threads),
+            hash_mb: options.hash_mb.unwrap_or(DEFAULT_HASH_MB),
+            max_search_secs: options.max_search_secs.unwrap_or(DEFAULT_MAX_SEARCH_SECS),
+            eco_file: options.eco_file.clone(),
+            syzygy_dirs: options.syzygy_dirs.clone(),
+            allow_network: options.allow_network,
+            log_file: options.log_file.clone(),
             engines: Vec::new(),
             bases: Vec::new(),
             problems,
@@ -671,8 +622,11 @@ fn base_stem(path: &Path) -> String {
 mod tests {
     use super::*;
 
-    fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-        Cli::try_parse_from(std::iter::once("mychess-mcp").chain(args.iter().copied()))
+    fn at_home(home: &Path) -> Options {
+        Options {
+            home: Some(home.to_path_buf()),
+            ..Options::default()
+        }
     }
 
     fn inputs(home: &Path) -> LayoutInputs {
@@ -686,75 +640,19 @@ mod tests {
     }
 
     #[test]
-    fn no_arguments_is_the_default_configuration() {
-        let cli = parse(&[]).expect("parse");
-        assert_eq!(cli, Cli::default());
-        assert!(!cli.check);
-    }
-
-    #[test]
-    fn every_option_of_the_spec_parses() {
-        let cli = parse(&[
-            "--home",
-            "/h",
-            "--portable",
-            "--allow-dir",
-            "/a",
-            "--allow-dir",
-            "/b",
-            "--write-dir",
-            "/w",
-            "--read-only",
-            "--toolsets",
-            "position,db",
-            "--engine",
-            "Stockfish",
-            "--threads",
-            "4",
-            "--hash-mb",
-            "512",
-            "--max-search-secs",
-            "60",
-            "--eco-file",
-            "/x.eco",
-            "--syzygy-dir",
-            "/s",
-            "--allow-network",
-            "--log-file",
-            "/l.log",
-            "--check",
-        ])
-        .expect("parse");
-        assert_eq!(cli.allow_dir.len(), 2);
-        assert_eq!(cli.toolsets, vec![GroupArg::Position, GroupArg::Db]);
-        assert_eq!(cli.threads, Some(4));
-        assert_eq!(cli.max_search_secs, Some(60));
-        assert!(cli.read_only && cli.portable && cli.allow_network && cli.check);
-    }
-
-    #[test]
-    fn limits_and_unknown_groups_are_rejected() {
-        assert!(parse(&["--max-search-secs", "121"]).is_err());
-        assert!(parse(&["--max-search-secs", "0"]).is_err());
-        assert!(parse(&["--threads", "0"]).is_err());
-        assert!(parse(&["--toolsets", "position,nothing"]).is_err());
-    }
-
-    #[test]
     fn the_home_argument_beats_the_environment() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let cli = parse(&["--home", &dir.path().to_string_lossy()]).expect("parse");
+        let options = at_home(dir.path());
         let mut inputs = inputs(Path::new("/nowhere"));
         inputs.env_home = Some(PathBuf::from("/from-env"));
-        let config = Config::resolve(&cli, inputs);
+        let config = Config::resolve(&options, inputs);
         assert_eq!(config.root, Some(dir.path().join("MyChess")));
         assert_eq!(config.layout_mode, LayoutMode::EnvHome);
     }
 
     #[test]
     fn without_a_home_folder_the_root_is_missing() {
-        let cli = Cli::default();
-        let config = Config::resolve(&cli, LayoutInputs::default());
+        let config = Config::resolve(&Options::default(), LayoutInputs::default());
         assert_eq!(config.root, None);
         assert!(
             config
@@ -765,7 +663,7 @@ mod tests {
 
     #[test]
     fn defaults_follow_the_spec() {
-        let config = Config::resolve(&Cli::default(), LayoutInputs::default());
+        let config = Config::resolve(&Options::default(), LayoutInputs::default());
         assert_eq!(config.hash_mb, 256);
         assert_eq!(config.max_search_secs, 30);
         assert!((1..=8).contains(&config.threads));
@@ -789,8 +687,8 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         }
-        let cli = parse(&["--home", &dir.path().to_string_lossy()]).expect("parse");
-        let config = Config::resolve(&cli, inputs(Path::new("/nowhere")));
+        let options = at_home(dir.path());
+        let config = Config::resolve(&options, inputs(Path::new("/nowhere")));
         assert!(
             config
                 .engines
@@ -817,8 +715,8 @@ mod tests {
         std::fs::write(databases.join("aa").join("gamma.pgn"), b"x").expect("write");
         std::fs::write(databases.join("middle.si4"), b"x").expect("write");
 
-        let cli = parse(&["--home", &dir.path().to_string_lossy()]).expect("parse");
-        let config = Config::resolve(&cli, inputs(Path::new("/nowhere")));
+        let options = at_home(dir.path());
+        let config = Config::resolve(&options, inputs(Path::new("/nowhere")));
         let ids: Vec<&str> = config.bases.iter().map(|base| base.id.as_str()).collect();
         assert_eq!(ids, vec!["gamma", "middle", "alpha"], "{:?}", config.bases);
     }
@@ -843,8 +741,8 @@ mod tests {
             std::fs::write(databases.join(name), b"x").expect("write");
         }
 
-        let cli = parse(&["--home", &dir.path().to_string_lossy()]).expect("parse");
-        let config = Config::resolve(&cli, inputs(Path::new("/nowhere")));
+        let options = at_home(dir.path());
+        let config = Config::resolve(&options, inputs(Path::new("/nowhere")));
         let mut ids: Vec<&str> = config.bases.iter().map(|base| base.id.as_str()).collect();
         ids.sort_unstable();
         assert_eq!(
@@ -879,18 +777,13 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         }
-        let cli = parse(&[
-            "--home",
-            &dir.path().to_string_lossy(),
-            "--max-search-secs",
-            "60",
-            "--threads",
-            "3",
-            "--engine",
-            "stockfish",
-        ])
-        .expect("parse");
-        let config = Config::resolve(&cli, inputs(Path::new("/nowhere")));
+        let options = Options {
+            max_search_secs: Some(60),
+            threads: Some(3),
+            engine: Some("stockfish".to_owned()),
+            ..at_home(dir.path())
+        };
+        let config = Config::resolve(&options, inputs(Path::new("/nowhere")));
         let ctx = config.tool_context();
         assert_eq!(ctx.default_name(), Some("stockfish"));
         assert_eq!(ctx.limits().max_seconds, 60);

@@ -102,6 +102,32 @@ Close and open Claude Desktop again. On Windows, `command` is the full path of t
 
 Other MCP clients use similar files. The exact syntax changes over time: check the client's own documentation. MyChess speaks the protocol over standard input and output (*stdio*), which is what nearly every desktop client uses.
 
+## Live mode
+
+Both ways above run `mychess-mcp`, which is a program of its own: it reads the same files, but it has no idea what is open in your window. **Live mode** is the other way round — MyChess itself serves, while it is open, and the model sees the game you are looking at.
+
+To turn it on, open **Tools > Live MCP server...** and tick the option that serves this window. MyChess opens a port on `127.0.0.1`, makes a token for this run alone and shows the endpoint, the token (hidden, with a copy button) and a ready-made snippet for the client:
+
+```json
+{
+  "mcpServers": {
+    "mychess": {
+      "type": "http",
+      "url": "http://127.0.0.1:51234/mcp",
+      "headers": { "Authorization": "Bearer PASTE-THE-TOKEN-HERE" }
+    }
+  }
+}
+```
+
+**Careful:** while the mode is on, MyChess is listening on a port of your computer. Only a client that has the token of this session can read or change the window: a request with no token, from another machine or from a browser page, is refused before any work is done. Even so, turn the mode on only when you are going to use it. Closing the program stops the server and deletes the presentation file; turning it off and on again makes another token, and the snippet has to be copied again.
+
+With the mode on, the model gains five more tools, the `window` group: see what is open, with the game, the study and the panes (`window_state`), put the board on a position (`board_show`), open a study and a chapter (`study_open`), open a game of a database the window already has open (`game_open`) and show a pane by name (`pane_show`). None of them takes a file path, and `board_show` only changes the position on show, never the moves of your game. The contents of `window_state` also come out as a resource, at `live://state`, for the clients that prefer a resource to a tool.
+
+The dialog also shows the log of what the assistant did in this session, one line per call and the refusals among them, and says so when the window changes by its order. If the study chapter open in the window is changed by a tool, MyChess reads the file again and keeps your position (or goes to the nearest node that still exists). A game you have changed and not yet saved is **never** replaced: the reload is dropped, the file on disk keeps what the model wrote, and you see it when you open the chapter again.
+
+During an online game the whole `window` group is refused, like the engine tools.
+
 ## Command line options
 
 The ones you are most likely to need:
@@ -151,7 +177,7 @@ If you would rather nothing was written, use `--read-only`: the tools that write
 
 ## Ready-made flows
 
-The server also offers five **flows** (the *prompts* of the protocol), short scripts for whole tasks: studying an opening (`opening_study`), annotating a game (`annotate_game`), studying an endgame (`endgame_study`), studying a pawn structure (`strategy_study`) and finding model games (`model_games`). In the client they show up as slash commands, with the server's name attached; the exact form depends on the client.
+The server also offers five **flows** (the *prompts* of the protocol), short scripts for whole tasks: studying an opening (`opening_study`), annotating a game (`annotate_game`), studying an endgame (`endgame_study`), studying a pawn structure (`strategy_study`) and finding model games (`model_games`). In live mode there is a sixth one, `live_session`, which tells the model there is an open window on the other side. In the client they show up as slash commands, with the server's name attached; the exact form depends on the client.
 
 Every flow tells the model to check everything with the tools and to finish by saying what it wrote and what stayed unconfirmed. You can ask for the same thing in your own words; the flow only saves you the explaining.
 

@@ -271,6 +271,8 @@ pub enum AppNotice {
     PieceTracker(crate::piece_tracker::PieceTrackerNotice),
     /// A remark about the electronic board (spec M8-10).
     Eboard(crate::eboard::EboardNotice),
+    /// A remark about the live MCP mode (spec M10-2).
+    Live(crate::live::LiveNotice),
     /// A remark about the ECO tools (spec M5-7b).
     Eco(crate::eco_ui::EcoNotice),
     /// A remark about the import of PGN files (spec M3-8).
@@ -335,6 +337,7 @@ impl AppNotice {
             AppNotice::Charts(notice) => notice.message_key(),
             AppNotice::PieceTracker(notice) => notice.message_key(),
             AppNotice::Eboard(notice) => notice.message_key(),
+            AppNotice::Live(notice) => notice.message_key(),
             AppNotice::Eco(notice) => notice.message_key(),
             AppNotice::FileImport(notice) => notice.message_key(),
             AppNotice::GamesExport(notice) => notice.message_key(),

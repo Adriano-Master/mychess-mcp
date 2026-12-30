@@ -340,6 +340,7 @@ pub fn view(shell: &Shell) -> Option<Element<'_, Message>> {
             .eboard
             .as_ref()
             .map(|eboard| crate::windows::eboard_dialog::view(app, eboard, i18n)),
+        ActiveDialog::Live => Some(crate::windows::live_dialog::view(app, i18n)),
         ActiveDialog::Sound => Some(crate::windows::sound_dialog::view(app, i18n)),
         ActiveDialog::Fics => Some(crate::windows::fics_dialog::view(app, &ui.fics, i18n)),
         ActiveDialog::PlayerFinder => app.player_finder_view().map(|v| {

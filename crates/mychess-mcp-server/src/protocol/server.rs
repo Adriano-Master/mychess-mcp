@@ -1,4 +1,6 @@
-//! The MCP server: tool router, instructions and the stdio transport.
+//! The MCP server: tool router, answers and instructions. The transport is
+//! the host's: stdio in the `mychess-mcp` binary, local HTTP in the live mode
+//! of the window (ADR 0022).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -31,7 +33,13 @@ use mychess_app::llm_tools::review::{self, GameReviewParams, ReviewStarted};
 use mychess_app::llm_tools::study::{
     self, StudyCreateParams, StudyCreated, StudyGetParams, StudyListParams, StudyListing, StudyView,
 };
-use mychess_app::llm_tools::{CATALOG, CallError, ErrorCode, Exposure, ToolContext, ToolError};
+use mychess_app::llm_tools::window::{
+    self, BoardShowParams, BoardShown, GameOpenParams, GameOpened, PaneShowParams, PaneShown,
+    StudyOpenParams, StudyOpened, WindowState, WindowStateParams,
+};
+use mychess_app::llm_tools::{
+    CATALOG, CallError, ErrorCode, Exposure, ToolContext, ToolError, WindowBridge, call_async,
+};
 use rmcp::handler::server::router::prompt::PromptRouter;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::tool::{ToolCallContext, schema_for_output};
@@ -43,18 +51,19 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use rmcp::{
-    ErrorData, RoleServer, ServerHandler, ServiceExt, prompt, prompt_handler, prompt_router, tool,
+    ErrorData, RoleServer, ServerHandler, prompt, prompt_handler, prompt_router, tool,
     tool_handler, tool_router,
 };
 
 use super::prompts::{
-    AnnotateGameArgs, EndgameStudyArgs, ModelGamesArgs, OpeningStudyArgs, StrategyStudyArgs,
+    AnnotateGameArgs, EndgameStudyArgs, LiveSessionArgs, ModelGamesArgs, OpeningStudyArgs,
+    StrategyStudyArgs,
 };
 use super::resources;
-use super::result::{error_result, outcome_label, respond};
+use super::result::{error_result, outcome_label, respond, respond_output};
 use crate::config::Config;
 use crate::runtime::guard::Guard;
-use crate::text::INSTRUCTIONS;
+use crate::text::{INSTRUCTIONS, LIVE_INSTRUCTIONS};
 
 /// Awaits a database scan and answers `cancelled` when the client cancels the
 /// request (D4726). Losing the race drops the call, and dropping it trips the
@@ -79,6 +88,9 @@ struct Shared {
     /// The engines, ceilings and pool of the engine tools, and the databases
     /// and result sets of the database tools.
     tools: ToolContext,
+    /// Whether this host has a MyChess window: it changes the instructions,
+    /// the prompts and the resources, never a tool (spec M10-2, D5190).
+    live: bool,
 }
 
 /// The MyChess MCP server.
@@ -94,32 +106,66 @@ impl MyChessServer {
     /// `--read-only` allow are routed (D4736).
     #[must_use]
     pub fn new(config: &Config) -> Self {
-        Self::with_exposure(config, &config.exposure)
+        Self::with_exposure(config, &config.exposure, false)
     }
 
     /// Like [`MyChessServer::new`] with the engine tools running on `tools`
     /// instead of the context of `config` (tests give it a scripted engine).
     #[must_use]
     pub fn with_tool_context(config: &Config, tools: ToolContext) -> Self {
-        let mut server = Self::with_exposure(config, &config.exposure);
+        let mut server = Self::with_exposure(config, &config.exposure, false);
         if let Some(shared) = Arc::get_mut(&mut server.shared) {
             shared.tools = tools;
         }
         server
     }
 
-    fn with_exposure(config: &Config, exposure: &Exposure) -> Self {
+    /// The server of the live mode: the tools of `config` plus the `window`
+    /// group, which reaches the MyChess window through `window` (spec M10-2,
+    /// D5170). Only a host that has a window calls this.
+    #[must_use]
+    pub fn with_window(config: &Config, window: Arc<dyn WindowBridge>) -> Self {
+        let exposure = config.exposure.clone().with_window();
+        let mut server = Self::with_exposure(config, &exposure, true);
+        if let Some(shared) = Arc::get_mut(&mut server.shared) {
+            shared.tools = config.tool_context().with_window(window);
+        }
+        server
+    }
+
+    /// Hands a window call to the window, or answers `window_unavailable`
+    /// when this host has none. The router already checked the parameters
+    /// against the schema; the window parses them again, because the window
+    /// is what decides what a call means.
+    async fn window_call<T: serde::Serialize>(
+        &self,
+        tool: &str,
+        params: &T,
+    ) -> Result<CallToolResult, ErrorData> {
+        let arguments = serde_json::to_value(params).map_err(|error| {
+            ErrorData::internal_error(format!("cannot pass the arguments on: {error}"), None)
+        })?;
+        respond_output(call_async(&self.shared.tools, tool, &arguments).await)
+    }
+
+    fn with_exposure(config: &Config, exposure: &Exposure, live: bool) -> Self {
         let mut tool_router = Self::tool_router();
         for tool in CATALOG.iter().filter(|tool| !exposure.allows(tool)) {
             tool_router.remove_route(tool.name);
+        }
+        let mut prompt_router = Self::prompt_router();
+        if !live {
+            // A host without a window has no open window to work in.
+            prompt_router.remove_route(super::prompts::LIVE_NAME);
         }
         Self {
             shared: Arc::new(Shared {
                 guard: Guard::new(config.config_dir.clone()),
                 tools: config.tool_context(),
+                live,
             }),
             tool_router,
-            prompt_router: Self::prompt_router(),
+            prompt_router,
         }
     }
 
@@ -805,6 +851,100 @@ impl MyChessServer {
             JobCancelled::summary,
         )
     }
+
+    // The five tools of the live mode (spec M10-2 section 6.2). They change
+    // what the user sees, not a file, so `read_only_hint` is false for every
+    // one that moves the window; all of them are idempotent (asking twice
+    // leaves the window in the same place).
+    #[tool(
+        name = "window_state",
+        description = window::STATE_DESCRIPTION,
+        output_schema = schema_for_output::<WindowState>(),
+        annotations(
+            title = "What the window shows",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn window_state(
+        &self,
+        Parameters(params): Parameters<WindowStateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.window_call(window::STATE_NAME, &params).await
+    }
+
+    #[tool(
+        name = "board_show",
+        description = window::BOARD_SHOW_DESCRIPTION,
+        output_schema = schema_for_output::<BoardShown>(),
+        annotations(
+            title = "Show a position on the board",
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn board_show(
+        &self,
+        Parameters(params): Parameters<BoardShowParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.window_call(window::BOARD_SHOW_NAME, &params).await
+    }
+
+    #[tool(
+        name = "study_open",
+        description = window::STUDY_OPEN_DESCRIPTION,
+        output_schema = schema_for_output::<StudyOpened>(),
+        annotations(
+            title = "Open a study chapter in the window",
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn study_open(
+        &self,
+        Parameters(params): Parameters<StudyOpenParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.window_call(window::STUDY_OPEN_NAME, &params).await
+    }
+
+    #[tool(
+        name = "game_open",
+        description = window::GAME_OPEN_DESCRIPTION,
+        output_schema = schema_for_output::<GameOpened>(),
+        annotations(
+            title = "Open a game in the window",
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn game_open(
+        &self,
+        Parameters(params): Parameters<GameOpenParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.window_call(window::GAME_OPEN_NAME, &params).await
+    }
+
+    #[tool(
+        name = "pane_show",
+        description = window::PANE_SHOW_DESCRIPTION,
+        output_schema = schema_for_output::<PaneShown>(),
+        annotations(
+            title = "Show a pane of the window",
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn pane_show(
+        &self,
+        Parameters(params): Parameters<PaneShowParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.window_call(window::PANE_SHOW_NAME, &params).await
+    }
 }
 
 /// The five flows of section 7 (D4737). The text is in
@@ -858,6 +998,15 @@ impl MyChessServer {
     ) -> Result<Vec<PromptMessage>, ErrorData> {
         Ok(vec![PromptMessage::new_text(Role::User, args.message())])
     }
+
+    /// Work on the game that is open in the MyChess window (live mode only).
+    #[prompt(name = "live_session", title = "Work in the open window")]
+    async fn live_session(
+        &self,
+        Parameters(args): Parameters<LiveSessionArgs>,
+    ) -> Result<Vec<PromptMessage>, ErrorData> {
+        Ok(vec![PromptMessage::new_text(Role::User, args.message())])
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -877,7 +1026,11 @@ impl ServerHandler for MyChessServer {
             "mychess-mcp",
             env!("CARGO_PKG_VERSION"),
         ))
-        .with_instructions(INSTRUCTIONS)
+        .with_instructions(if self.shared.live {
+            LIVE_INSTRUCTIONS
+        } else {
+            INSTRUCTIONS
+        })
     }
 
     /// The fixed resources: the annotation guide (spec section 8, D4738).
@@ -886,7 +1039,7 @@ impl ServerHandler for MyChessServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
-        Ok(resources::list())
+        Ok(resources::list(self.shared.live))
     }
 
     /// The resource templates: the PGN of a study, of a chapter and of a
@@ -907,7 +1060,7 @@ impl ServerHandler for MyChessServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
         let started = Instant::now();
-        let outcome = resources::read(&self.shared.tools, &request.uri).await;
+        let outcome = resources::read(&self.shared.tools, &request.uri, self.shared.live).await;
         tracing::info!(
             resource = ?request.uri,
             result = if outcome.is_ok() { "ok" } else { "error" },
@@ -955,22 +1108,4 @@ pub enum ServeError {
     /// The connection ended with an error.
     #[error("the MCP service stopped with an error: {0}")]
     Run(String),
-}
-
-/// Serves `config` on the process's stdin and stdout until the client leaves.
-///
-/// # Errors
-///
-/// [`ServeError`] when the transport cannot start or breaks.
-pub async fn serve_stdio(config: &Config) -> Result<(), ServeError> {
-    let server = MyChessServer::new(config);
-    let running = server
-        .serve(rmcp::transport::stdio())
-        .await
-        .map_err(|e| ServeError::Start(e.to_string()))?;
-    running
-        .waiting()
-        .await
-        .map_err(|e| ServeError::Run(e.to_string()))?;
-    Ok(())
 }

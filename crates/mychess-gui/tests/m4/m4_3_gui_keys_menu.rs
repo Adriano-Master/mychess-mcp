@@ -152,6 +152,7 @@ fn the_tools_menu_lists_engines_start_1_to_3_and_the_analysis_toggle() {
             "menu-tools-toggle-analysis",
             // Spec M8-10c: the electronic board.
             "menu-tools-eboard",
+            "menu-tools-live",
             // Spec M4-4, M4-7, M8-8: the analysis windows.
             "group:menu-group-analysis-windows",
             "menu-tools-analysis-window",

@@ -273,6 +273,8 @@ fn every_engines_key_named_in_the_gui_and_the_app_exists_in_the_files() {
         .chain(ftl_ids("en-US", "tablebase.ftl"))
         .chain(ftl_ids("en-US", "assistant.ftl"))
         .chain(ftl_ids("en-US", "eboard.ftl"))
+        // M10-2d: the live MCP server item.
+        .chain(ftl_ids("en-US", "live.ftl"))
         // M6-3c: the players, tournaments and spelling group of the Tools menu.
         .chain(ftl_ids("en-US", "player_tools.ftl"))
         // M6-4d: the statistics and graphs group of the Tools menu.

@@ -265,6 +265,23 @@ impl AppState {
 
     /// Saves the preferences, then asks the front-end to close.
     pub(crate) fn finish_quit(&mut self, effects: &mut Vec<Effect>) {
+        // Closing the window closes the socket of the live mode: no client
+        // keeps talking to a MyChess that is leaving, and the presentation
+        // file goes away before the process does (spec M10-2, D5185). The
+        // answer calls this again; a socket that does not close in time does
+        // not hold the program here.
+        if self.live.status().is_on() {
+            self.live.set_status(crate::live::LiveStatus::Stopping);
+            self.live.set_quit_waiting(true);
+            effects.push(Effect::StopLiveServer);
+            effects.push(Effect::QuitDeadline {
+                delay: Duration::from_secs(5),
+            });
+            return;
+        }
+        if self.live.quit_waiting() {
+            return;
+        }
         // The program ends: nothing cut by the quit starts again.
         self.spelling.cut_load = None;
         self.spelling.photos_cut = false;

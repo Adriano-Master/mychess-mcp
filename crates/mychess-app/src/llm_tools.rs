@@ -16,6 +16,8 @@
 //!   [`ToolContext`] (engines, ceilings, [`EnginePool`]);
 //! - [`review`]: `game_review`, and [`jobs`]: the registry behind it with
 //!   `job_status` and `job_cancel`;
+//! - [`window`]: the five tools of the live mode, which only a host with the
+//!   MyChess window answers (spec M10-2, D5170);
 //! - the generic interface: [`specs`], [`call`] (pure tools) and
 //!   [`call_async`] (all tools).
 
@@ -37,6 +39,7 @@ mod pool;
 pub mod position;
 pub mod review;
 pub mod study;
+pub mod window;
 
 pub(crate) use catalog::clip_chars;
 pub use catalog::{
@@ -51,9 +54,11 @@ pub use db::{
     AllowedBase, BaseFormat, PatternParams, PositionMatch, PresetId, ResultSets, SearchSide,
     unique_base_id,
 };
+pub(crate) use dispatch::parse_arguments;
 pub use dispatch::{ToolOutput, ToolSpec, call, call_async, needs_context, specs};
 pub use error::{CallError, ErrorCode, ToolError, ToolErrorBody};
 pub use families::{FAMILIES, Rule, family_for};
 pub use jobs::Jobs;
 pub use opening::{OpeningExploreParams, OpeningTree};
 pub use pool::{EnginePool, IDLE_AFTER, MAX_ALIVE};
+pub use window::{WindowAnswer, WindowBridge, WindowFuture, is_window_tool};

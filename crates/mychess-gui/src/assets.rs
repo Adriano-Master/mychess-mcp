@@ -60,6 +60,7 @@ macro_rules! ftl_files {
         "preport",
         "export",
         "manual",
+        "live",
         "start"
         ])
     };

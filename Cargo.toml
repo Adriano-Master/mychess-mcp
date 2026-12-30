@@ -32,6 +32,7 @@ mychess-online = { path = "crates/mychess-online" }
 mychess-tablebase = { path = "crates/mychess-tablebase" }
 mychess-eboard = { path = "crates/mychess-eboard" }
 mychess-mcp = { path = "crates/mychess-mcp" }
+mychess-mcp-server = { path = "crates/mychess-mcp-server" }
 mychess-llm = { path = "crates/mychess-llm" }
 
 # Xadrez (GPL-3.0-or-later, mesmo autor do python-chess)
@@ -129,6 +130,25 @@ resvg = { version = "0.45.1", default-features = false, features = ["text"] }
 # --precise 3.9.0` desfaz o estrago). Ao subir o `rmcp`, suba os dois juntos.
 rmcp = { version = "~3.9", default-features = false }
 schemars = "1.2.3"
+
+# Transporte HTTP local do modo ao vivo (somente `mychess-mcp-server`, feature
+# `http`; spec m10-2 fatia b, D5160, ADR 0022). **Nenhuma entrada nova no
+# Cargo.lock**: todos ja vinham pelo `reqwest` e pelo `rmcp`. So o servidor
+# HTTP/1.1 em loopback: sem cliente, sem TLS, sem HTTP/2, sem `axum` (que nao
+# esta no lock). O `hyper-util` entra so pelo `TokioIo` (feature `tokio`) e pelo
+# `TowerToHyperService` (feature `service`), que liga o servico `tower` do
+# `rmcp` ao `hyper`.
+hyper = { version = "1.12.0", default-features = false, features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio", "service"] }
+http = "1.5.0"
+http-body-util = "0.1.5"
+bytes = "1.12.1"
+# Comparacao em tempo constante do token do modo ao vivo (BSD-3-Clause, ja no
+# Cargo.lock pelo `rustls`). O `ring::constant_time::verify_slices_are_equal`
+# foi marcado como obsoleto ("internal function, no promises regarding side
+# channels") e escrever a comparacao a mao e exatamente o que o `subtle`
+# existe para evitar.
+subtle = { version = "2.6.1", default-features = false }
 
 # Linha de comando
 clap = { version = "4.6.7", features = ["derive"] }

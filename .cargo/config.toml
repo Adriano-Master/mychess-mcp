@@ -15,5 +15,14 @@ ICED_TEST_BACKEND = { value = "tiny-skia", force = false }
 # 16 GB (o OOM killer do Linux derruba o editor junto). Três jobs mantêm a
 # compilação rápida sem encostar no teto de memória; os runners do CI têm
 # quatro núcleos, então não há perda prática.
+#
+# Compilação incremental desligada: o `target/debug/incremental` deste
+# workspace chega a dezenas de GB em poucos dias de trabalho (26 GB em
+# 2026-12-28, 12 GB em 2026-12-29) e enche o disco no meio de um
+# `cargo xtask ci`, que falha com "No space left on device" em passos que nada
+# têm a ver com a mudança. O ganho que ela daria é pequeno aqui, porque o
+# trabalho quase sempre passa pelo portão completo, que recompila tudo de
+# qualquer jeito; o CI já roda com `CARGO_INCREMENTAL=0`.
 [build]
 jobs = 3
+incremental = false

@@ -29,10 +29,12 @@ fluxo de dados unidirecional:
 | Model | `mychess-llm` | Cliente de LLM: Anthropic (`/v1/messages`) e servidores compatíveis com OpenAI (Ollama, LM Studio), M10-3 (ADR 0021) |
 | Controller | `mychess-app` | `AppState`, `Message`, `update(&mut AppState, Message) -> Vec<Effect>` (puro) e `perform(Effect) -> Message` (async) |
 | View | `mychess-gui` | iced 0.14, binário `mychess` |
-| Casca | `mychess-mcp` (M10) | Servidor MCP por stdio para LLMs, binário `mychess-mcp` (ADR 0020); adaptador sobre `mychess_app::llm_tools` (ferramentas compartilhadas com o painel Assistente), nunca o MVU |
+| Casca | `mychess-mcp-server` (M10) | **Biblioteca** do servidor MCP para LLMs (ADRs 0020 e 0022): adaptador do `rmcp` sobre `mychess_app::llm_tools` (ferramentas compartilhadas com o painel Assistente), caixa de areia, opções e `--check`; nunca o MVU |
+| Casca | `mychess-mcp` (M10) | Binário `mychess-mcp`: casca do servidor por stdio (linha de comando, log e transporte) |
 
 As dependências só apontam para baixo. A GUI só conhece `mychess-app` e
-`mychess-core`, e nada abaixo dela depende de iced. O `cargo xtask arch`
+`mychess-core` — mais o `mychess-mcp-server`, **exceção única** do modo ao vivo
+(M10-2, ADR 0022) —, e nada abaixo dela depende de iced. O `cargo xtask arch`
 verifica isso (tabela `ALLOWED_DEPS` em `xtask/src/main.rs`).
 
 ## Comandos

@@ -67,7 +67,34 @@ pub enum PaneKind {
 }
 
 impl PaneKind {
-    fn name(self) -> &'static str {
+    /// Every pane, in the order of the enum: the closed list `pane_show`
+    /// takes (spec M10-2, D5116).
+    pub const ALL: [PaneKind; 19] = [
+        PaneKind::Board,
+        PaneKind::Info,
+        PaneKind::Notation,
+        PaneKind::Comment,
+        PaneKind::GameList,
+        PaneKind::Analysis,
+        PaneKind::Graph,
+        PaneKind::Tree,
+        PaneKind::Tournament,
+        PaneKind::Report,
+        PaneKind::Book,
+        PaneKind::Tablebase,
+        PaneKind::Crosstable,
+        PaneKind::FilterStats,
+        PaneKind::RatingGraph,
+        PaneKind::PieceTracker,
+        PaneKind::Epd,
+        PaneKind::Arena,
+        PaneKind::Assistant,
+    ];
+
+    /// The name of the pane in the preferences file and in the window
+    /// tools.
+    #[must_use]
+    pub fn name(self) -> &'static str {
         match self {
             PaneKind::Board => "board",
             PaneKind::Info => "info",
@@ -91,7 +118,9 @@ impl PaneKind {
         }
     }
 
-    fn from_name(name: &str) -> Option<PaneKind> {
+    /// The pane called `name`, or `None` when no pane has that name.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<PaneKind> {
         match name {
             "board" => Some(PaneKind::Board),
             "info" => Some(PaneKind::Info),

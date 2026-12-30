@@ -10,7 +10,9 @@
 //! user's computer ever appears in a URI (D4707). The PGN itself comes from
 //! `mychess_app::llm_tools::export`, which the `study_export` tool shares.
 
-use mychess_app::llm_tools::{ErrorCode, ToolContext, ToolError, export};
+use mychess_app::llm_tools::{
+    CallError, ErrorCode, ToolContext, ToolError, call_async, export, window,
+};
 use rmcp::ErrorData;
 use rmcp::model::{
     CacheScope, ListResourceTemplatesResult, ListResourcesResult, ReadResourceResult, Resource,
@@ -22,6 +24,11 @@ use crate::text::ANNOTATION_GUIDE;
 /// The scheme of every resource of this server.
 const SCHEME: &str = "mychess://";
 
+/// URI of the state of the window, which only the live mode serves (spec
+/// M10-2 section 8, D5120). It has a scheme of its own, because it is not a
+/// file of the user: it is what the window is showing right now.
+pub(super) const LIVE_STATE_URI: &str = "live://state";
+
 /// URI of the annotation guide.
 const GUIDE_URI: &str = "mychess://guides/annotation";
 
@@ -30,6 +37,9 @@ const PGN_MIME: &str = "application/vnd.chess-pgn";
 
 /// Media type of the annotation guide.
 const MARKDOWN_MIME: &str = "text/markdown";
+
+/// Media type of the state of the window.
+const JSON_MIME: &str = "application/json";
 
 /// How long a client may treat a listing or the guide as fresh, in
 /// milliseconds (SEP-2549): both are compiled into the binary, so they
@@ -58,6 +68,8 @@ enum ResourceRef {
     Game { base_id: String, number: u32 },
     /// The annotation guide.
     AnnotationGuide,
+    /// The state of the MyChess window (live mode only).
+    LiveState,
 }
 
 /// A positive number as a URI writes it: ASCII digits only, no sign, no
@@ -76,6 +88,9 @@ fn number_of(text: &str) -> Option<u32> {
 /// Percent-escapes are refused instead of decoded: study and database ids
 /// never need them.
 fn parse_uri(uri: &str) -> Option<ResourceRef> {
+    if uri == LIVE_STATE_URI {
+        return Some(ResourceRef::LiveState);
+    }
     let rest = uri.strip_prefix(SCHEME)?;
     if rest.contains(['%', '?', '#']) {
         return None;
@@ -126,9 +141,10 @@ fn read_error(error: &ToolError) -> ErrorData {
     }
 }
 
-/// The fixed resources (spec section 8): only the annotation guide.
-pub(super) fn list() -> ListResourcesResult {
-    ListResourcesResult::with_all_items(vec![
+/// The fixed resources (spec section 8): the annotation guide, plus the
+/// state of the window where there is one (spec M10-2, D5120).
+pub(super) fn list(live: bool) -> ListResourcesResult {
+    let mut items = vec![
         Resource::new(GUIDE_URI, "annotation-guide")
             .with_title("Annotation guide")
             .with_description(
@@ -136,9 +152,22 @@ pub(super) fn list() -> ListResourcesResult {
             )
             .with_mime_type(MARKDOWN_MIME)
             .with_size(annotation_guide_size()),
-    ])
-    .with_ttl_ms(STATIC_TTL_MS)
-    .with_cache_scope(CacheScope::Private)
+    ];
+    if live {
+        items.push(
+            Resource::new(LIVE_STATE_URI, "window-state")
+                .with_title("State of the MyChess window")
+                .with_description(
+                    "What the open MyChess window is showing: the headers of the game, the position, the size of the main line, whether there are unsaved changes, the open databases and the visible panels. The same answer window_state gives, for clients that prefer a resource to a tool.",
+                )
+                .with_mime_type(JSON_MIME),
+        );
+    }
+    // The listing itself is fixed; the state of the window is read fresh
+    // every time, which `read` says with a TTL of its own.
+    ListResourcesResult::with_all_items(items)
+        .with_ttl_ms(STATIC_TTL_MS)
+        .with_cache_scope(CacheScope::Private)
 }
 
 /// The size of the guide in bytes, for the listing.
@@ -181,8 +210,13 @@ pub(super) fn templates() -> ListResourceTemplatesResult {
 /// `resource_not_found` for a URI this server does not serve and for an
 /// unknown study, chapter, base or game number; an internal error when the
 /// files cannot be read.
-pub(super) async fn read(ctx: &ToolContext, uri: &str) -> Result<ReadResourceResult, ErrorData> {
-    let Some(target) = parse_uri(uri) else {
+pub(super) async fn read(
+    ctx: &ToolContext,
+    uri: &str,
+    live: bool,
+) -> Result<ReadResourceResult, ErrorData> {
+    let target = parse_uri(uri).filter(|target| live || *target != ResourceRef::LiveState);
+    let Some(target) = target else {
         return Err(ErrorData::resource_not_found(
             format!("No resource is named {}.", clip(uri, MAX_URI_CHARS)),
             None,
@@ -204,6 +238,8 @@ pub(super) async fn read(ctx: &ToolContext, uri: &str) -> Result<ReadResourceRes
             PGN_MIME,
             STUDY_TTL_MS,
         ),
+        // The state is never cached: the user is moving the board.
+        ResourceRef::LiveState => (window_state(ctx).await?, JSON_MIME, 0),
         ResourceRef::Game { base_id, number } => (
             export::game_pgn_async(ctx, &base_id, number)
                 .await
@@ -222,6 +258,25 @@ pub(super) async fn read(ctx: &ToolContext, uri: &str) -> Result<ReadResourceRes
         .with_ttl_ms(ttl)
         .with_cache_scope(CacheScope::Private),
     )
+}
+
+/// The state of the window as JSON, straight from the `window_state` tool:
+/// one answer, whether the client asked for the tool or for the resource.
+async fn window_state(ctx: &ToolContext) -> Result<String, ErrorData> {
+    let output = call_async(ctx, window::STATE_NAME, &serde_json::json!({}))
+        .await
+        .map_err(|error| match error {
+            CallError::Tool(error) => read_error(&error),
+            // `CallError` is non-exhaustive: an unknown kind is still a
+            // failed read.
+            _ => ErrorData::internal_error("the window could not be read", None),
+        })?;
+    serde_json::to_string_pretty(&output.structured).map_err(|error| {
+        ErrorData::internal_error(
+            format!("cannot write the state of the window: {error}"),
+            None,
+        )
+    })
 }
 
 #[cfg(test)]
@@ -254,6 +309,31 @@ mod tests {
                 number: 1234
             })
         );
+    }
+
+    #[test]
+    fn the_state_of_the_window_has_a_scheme_of_its_own() {
+        assert_eq!(parse_uri(LIVE_STATE_URI), Some(ResourceRef::LiveState));
+        // Nothing else of the live scheme is a resource.
+        for uri in ["live://", "live://state/", "live://other", "live:state"] {
+            assert_eq!(parse_uri(uri), None, "{uri}");
+        }
+    }
+
+    #[test]
+    fn only_a_host_with_a_window_lists_the_state() {
+        let names: Vec<String> = list(false)
+            .resources
+            .iter()
+            .map(|resource| resource.name.clone())
+            .collect();
+        assert_eq!(names, ["annotation-guide"]);
+        let names: Vec<String> = list(true)
+            .resources
+            .iter()
+            .map(|resource| resource.name.clone())
+            .collect();
+        assert_eq!(names, ["annotation-guide", "window-state"]);
     }
 
     #[test]
@@ -291,7 +371,7 @@ mod tests {
 
     #[test]
     fn the_templates_and_the_listing_are_private_and_cacheable() {
-        let resources = list();
+        let resources = list(false);
         assert_eq!(resources.resources.len(), 1);
         assert_eq!(resources.cache_scope, Some(CacheScope::Private));
         assert_eq!(resources.ttl_ms, Some(STATIC_TTL_MS));

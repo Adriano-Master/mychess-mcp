@@ -365,7 +365,7 @@ impl StudyView {
 
 /// The tool error of a storage error. The path of a file never reaches the
 /// model (D4707), so an I/O failure only says what happened.
-fn tool_error(error: StudyError) -> ToolError {
+pub(crate) fn tool_error(error: StudyError) -> ToolError {
     match error {
         StudyError::InvalidId { id } => ToolError::new(
             ErrorCode::InvalidArguments,
@@ -622,7 +622,7 @@ fn nags_of(game: &Game, node: NodeId) -> Vec<String> {
 
 /// The name of a chapter: its `ChapterName` tag, else its `Event`, else its
 /// number (format document section 3.2). Untrusted text, clipped.
-fn chapter_name(game: &Game, number: u32) -> String {
+pub(crate) fn chapter_name(game: &Game, number: u32) -> String {
     clipped(game.tags().get_extra("ChapterName"), MAX_NAME_CHARS)
         .or_else(|| clipped(Some(game.tags().event.as_str()), MAX_NAME_CHARS))
         .filter(|name| name != "?")

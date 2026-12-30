@@ -588,6 +588,15 @@ fn no_code_the_server_runs_ever_opens_an_si4_writer() {
         &workspace.join("crates").join("mychess-mcp").join("src"),
         &mut files,
     );
+    // The adapter moved to `mychess-mcp-server` in M10-2a (ADR 0022); without
+    // this folder the scan would walk only the shell and pass for free.
+    rust_files(
+        &workspace
+            .join("crates")
+            .join("mychess-mcp-server")
+            .join("src"),
+        &mut files,
+    );
     rust_files(
         &workspace
             .join("crates")

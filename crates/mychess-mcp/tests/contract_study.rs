@@ -32,7 +32,10 @@ fn config_for(scratch: &Path) -> (Config, PathBuf) {
         &out.to_string_lossy(),
     ])
     .expect("parse");
-    (Config::resolve(&cli, LayoutInputs::default()), out)
+    (
+        Config::resolve(&cli.options(), LayoutInputs::default()),
+        out,
+    )
 }
 
 /// The studies folder of a MyChess folder that `--home` named.

@@ -22,6 +22,7 @@ mod game_commands_glue;
 mod games_glue;
 mod header_search_glue;
 pub(crate) mod layouts_glue;
+mod live_glue;
 mod maintenance_glue;
 mod manual_glue;
 mod mask_glue;
@@ -54,7 +55,7 @@ use std::time::Instant;
 use iced::widget::pane_grid;
 use iced::{Element, Size, Subscription, Task, Theme, window};
 use mychess_app::{
-    Action, Key, KeyInput, LoadedPreferences, Message as AppMessage, Modifiers, NamedKey,
+    Action, Effect, Key, KeyInput, LoadedPreferences, Message as AppMessage, Modifiers, NamedKey,
     PlayMessage,
 };
 
@@ -172,6 +173,13 @@ pub enum UiMessage {
     Chess960Play,
     /// Turn the board.
     FlipBoard,
+    /// "Copy" of the endpoint of the live mode (spec M10-2d).
+    LiveCopyUrl,
+    /// "Copy" of the token of the live mode: the message carries nothing, so
+    /// the secret never reaches a `Debug` (D5180).
+    LiveCopyToken,
+    /// "Copy" of the client configuration of the live mode, with the token.
+    LiveCopyConfig,
     /// Open the ECO browser (the translation glossary of the language of
     /// the interface goes with the request, spec M5-7b).
     OpenEcoBrowser,
@@ -288,6 +296,9 @@ pub struct Shell {
     /// The last value of `AppState::online_entries` the shell reacted to
     /// (M8-3, D4520).
     seen_online_entries: u32,
+    /// The hub and the server of the live mode, when it is on (spec M10-2,
+    /// slice d).
+    pub live: live_glue::LiveHost,
 }
 
 /// A window length as whole logical pixels (saturating, never negative).
@@ -317,6 +328,7 @@ impl Shell {
             folder_opener: sound_glue::open_in_file_manager,
             attention: request_window_attention,
             options: ViewOptions::default(),
+            live: live_glue::LiveHost::default(),
             app,
         };
         shell.sync();
@@ -498,11 +510,23 @@ impl Shell {
         let runs_before = self.app.engine_runs().len();
         let mut tasks = self.save_comment_draft(&message);
         let effects = mychess_app::update(&mut self.app, message);
-        tasks.extend(
-            effects
-                .into_iter()
-                .map(|effect| host::task(host::classify(effect, &self.i18n))),
-        );
+        for effect in effects {
+            match effect {
+                // Showing a pane is the front-end's own work: the visible
+                // panes are `UiState`, not `AppState` (spec M10-2, D5177).
+                Effect::ShowPane(kind) => {
+                    tasks.push(self.change_panes(|ui| ui.show_pane(kind)));
+                }
+                // The socket and the token of the live mode are the host's
+                // (spec M10-2, D5180).
+                Effect::StartLiveServer {
+                    port,
+                    allowed_origins,
+                } => tasks.push(self.start_live_server(port, allowed_origins)),
+                Effect::StopLiveServer => tasks.push(self.stop_live_server()),
+                effect => tasks.push(host::task(host::classify(effect, &self.i18n))),
+            }
+        }
         if loaded {
             tasks.push(self.adopt_saved_layout());
             tasks.push(self.sync_comment_editor());
@@ -747,6 +771,28 @@ impl Shell {
         match message {
             UiMessage::Board(event) => return self.on_board_event(event),
             UiMessage::FlipBoard => return self.dispatch(app_api::action(Action::FlipBoard)),
+            // The clipboard is written straight from the server the shell
+            // holds: the token never travels in a message (D5180).
+            UiMessage::LiveCopyUrl => {
+                if let Some(url) = self.live.url() {
+                    return iced::clipboard::write(url);
+                }
+            }
+            UiMessage::LiveCopyToken => {
+                if let Some(token) = self.live.with_token(str::to_owned) {
+                    return iced::clipboard::write(token);
+                }
+            }
+            UiMessage::LiveCopyConfig => {
+                let snippet = self.live.url().and_then(|url| {
+                    self.live.with_token(|token| {
+                        crate::windows::live_dialog::config_snippet(&url, token)
+                    })
+                });
+                if let Some(snippet) = snippet {
+                    return iced::clipboard::write(snippet);
+                }
+            }
             UiMessage::Chess960Play => {
                 let started = self.ui.dialogs.chess960.is_some();
                 let out = self

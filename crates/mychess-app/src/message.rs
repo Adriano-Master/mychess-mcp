@@ -110,6 +110,9 @@ pub enum Message {
     Assistant(crate::assistant::AssistantMessage),
     /// An event of the electronic board (spec M8-10).
     Eboard(crate::eboard::EboardMessage),
+    /// A call of an LLM client to the window, in the live mode (spec M10-2,
+    /// D5102).
+    Live(crate::live::LiveMessage),
     /// An event of the sounds and of their window (spec M8-11).
     Sound(crate::sound::SoundMessage),
     /// An event of the crosstable panel (spec M6-4).
@@ -415,6 +418,12 @@ impl From<crate::opening_trainer::OpeningMessage> for Message {
 impl From<crate::sound::SoundMessage> for Message {
     fn from(message: crate::sound::SoundMessage) -> Message {
         Message::Sound(message)
+    }
+}
+
+impl From<crate::live::LiveMessage> for Message {
+    fn from(message: crate::live::LiveMessage) -> Message {
+        Message::Live(message)
     }
 }
 

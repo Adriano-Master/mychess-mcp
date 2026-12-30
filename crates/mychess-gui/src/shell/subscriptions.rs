@@ -174,6 +174,17 @@ fn eboard_events(shell: &Shell) -> Subscription<Message> {
     Subscription::run_with(shell.app.eboard().hub().clone(), eboard_stream)
 }
 
+/// The window calls of the live mode as messages (spec M10-2d). The hub of
+/// the session is the identity of the subscription: turning the mode off
+/// drops it, and turning it on again makes a new one.
+pub(super) fn live_stream(hub: &mychess_app::live::LiveHub) -> impl Stream<Item = Message> + use<> {
+    stream::unfold(hub.requests(), |requests| async move {
+        let mut requests = requests?;
+        let message = requests.next().await?;
+        Some((Message::App(message), Some(requests)))
+    })
+}
+
 /// All subscriptions for the current state.
 #[allow(clippy::too_many_lines)] // one flat list of the subscriptions
 pub(super) fn subscription(shell: &Shell) -> Subscription<Message> {
@@ -183,6 +194,9 @@ pub(super) fn subscription(shell: &Shell) -> Subscription<Message> {
         window::close_requests().map(|_| Message::Ui(UiMessage::CloseRequested)),
         window::resize_events().map(|(_, size)| Message::Ui(UiMessage::WindowResized(size))),
     ];
+    if let Some(hub) = shell.live.hub() {
+        all.push(Subscription::run_with(hub.clone(), live_stream));
+    }
     if shell.ui.is_animating() {
         all.push(window::frames().map(|now| Message::Ui(UiMessage::AnimationFrame(now))));
     }

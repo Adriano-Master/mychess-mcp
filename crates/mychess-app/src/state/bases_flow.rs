@@ -87,6 +87,14 @@ impl AppState {
                     self.finish_quit(effects);
                     return;
                 }
+                if self.live.quit_waiting() {
+                    // The socket of the live mode did not close in time:
+                    // leave anyway (spec M10-2, D5185).
+                    self.live.set_quit_waiting(false);
+                    self.live.set_status(crate::live::LiveStatus::Off);
+                    self.finish_quit(effects);
+                    return;
+                }
                 if self.tactics_quit_deadline() {
                     // The write of the tactics score did not answer in time.
                     self.finish_quit(effects);

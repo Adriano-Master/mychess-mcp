@@ -66,6 +66,7 @@ mod header_search;
 mod host;
 mod import;
 mod language;
+pub mod live;
 pub mod llm_tools;
 pub mod logging;
 pub mod maintenance;

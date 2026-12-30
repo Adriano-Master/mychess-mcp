@@ -440,6 +440,9 @@ pub struct Preferences {
     /// API key is not here.
     /// (Boxed so that `Message::PreferencesLoaded` stays small.)
     pub assistant: Box<crate::assistant::AssistantPrefs>,
+    /// The live MCP mode of the window (spec M10-2, D5160), in the `[live]`
+    /// table. The token is not here: it only exists while the mode is on.
+    pub live: crate::live::LivePrefs,
     /// The electronic board (spec M8-10, D2740), in the `[eboard]` table.
     /// (Boxed so that `Message::PreferencesLoaded` stays small.)
     pub eboard: Box<crate::eboard::EboardPrefs>,
@@ -552,6 +555,7 @@ impl Default for Preferences {
             fics: Box::default(),
             tablebase: Box::default(),
             assistant: Box::default(),
+            live: crate::live::LivePrefs::default(),
             eboard: Box::default(),
             sound: Box::default(),
             engine_view: Box::default(),

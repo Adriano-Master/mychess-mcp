@@ -1,12 +1,72 @@
 ---
 paths:
   - "crates/mychess-mcp/**"
+  - "crates/mychess-mcp-server/**"
 ---
 
-# Servidor MCP (`mychess-mcp`)
+# Servidor MCP (`mychess-mcp-server` + `mychess-mcp`)
 
-Especificação: `docs/specs/m10-1-servidor-mcp.md` (D4700-D4799). ADR 0020.
+Especificações: `docs/specs/m10-1-servidor-mcp.md` (D4700-D4809) e
+`docs/specs/m10-2-modo-ao-vivo.md` (D5100-D5199). ADRs 0020 e 0022.
 Formato do estudo: `docs/formatos/estudo-mychess.md`.
+
+## Dois crates, dois hospedeiros (M10-2a, ADR 0022)
+- `mychess-mcp-server` é a **biblioteca**: `protocol/` (adaptador do `rmcp`),
+  `sandbox`, `runtime/guard`, `config` (`Options` e `Config`), `text` e
+  `check`. Não conhece `clap` nem transporte.
+- `mychess-mcp` é a **casca** do stdio: `cli.rs` (o `clap` para aqui; `Cli`
+  vira `Options`), `logging.rs` e `serve.rs`. Reexporta a superfície da
+  biblioteca para o binário e para os testes de contrato.
+- `mychess-gui` depende do `mychess-mcp-server` (feature `http`) para o modo ao
+  vivo: é a **exceção única** à regra de camadas da GUI, registrada no
+  `ALLOWED_DEPS`, no `docs/arquitetura.md` e na ADR 0022.
+- Transporte novo é do hospedeiro, nunca da biblioteca. `rmcp/transport-io`
+  fica no `mychess-mcp`; `rmcp/transport-streamable-http-server` vem da feature
+  `http` da biblioteca, que só a GUI liga.
+- O modo ao vivo mora em `mychess-mcp-server/src/live/` (M10-2b), inteiro atrás
+  da feature `http`: `serve` (socket em *loopback*, `hyper`, sinal de parada),
+  `screen` (defesas de borda, funções puras), `token` (o segredo da sessão) e
+  `presentation` (`mcp-live.toml`). Defesa de borda nova entra em `screen`, com
+  teste sem socket; a preferência `[live]` é do `mychess_app::live`.
+- As 5 ferramentas do grupo `window` (M10-2c) moram no
+  `mychess_app::llm_tools::window`: só nomes, parâmetros, resultados e
+  descrições. Quem as executa é o `mychess_app::state::live_flow`, com
+  `AppState`; o caminho entre os dois é a *trait* `WindowBridge`, que o
+  `LiveHub` implementa e que entra no `ToolContext`
+  (`MyChessServer::with_window`). O servidor **não** conhece `Message`,
+  `Effect` nem `AppState`: ele só chama `call_async`, que sem ponte responde
+  `window_unavailable`. `Group::Window` fica fora de um `toolsets` vazio e
+  nenhuma linha de comando o nomeia (D5171).
+- Ferramenta de janela nova: entrada no `CATALOG` com `Group::Window`, um braço
+  no `spec_of`, a família em `families.rs`, a rota `#[tool]` no
+  `protocol/server.rs` (resposta por `respond_output`) e o braço no `live_run`.
+  Nada no `update` pode esperar: resposta imediata vira
+  `Effect::Live(LiveEffect::Answer)`, resposta que depende de I/O vira um efeito
+  próprio ou um pedido estacionado no `LiveState`, resolvido pelo `live_settle`.
+  Toda chamada terminada precisa virar uma linha do registro da sessão
+  (`live_record`), com o alvo em poucas palavras — inclusive quando é recusada
+  (D5184).
+- O socket e o token são do **hospedeiro** (M10-2d): quem abre e fecha é o
+  `mychess-gui` (`shell::live_glue`), por `Effect::StartLiveServer` e
+  `Effect::StopLiveServer`. O `LiveToken` **nunca** entra no `AppState`, numa
+  `Message`, num `Effect` ou na `view`: o diálogo mostra uma máscara e os botões
+  "copiar" mandam uma `UiMessage` sem carga, que a casca responde lendo o
+  `LiveServer` que guarda (D5180, D5183). O `LiveHub` é a identidade da sessão:
+  desligar o cancela para sempre, então ligar de novo cria outro (D5187).
+- O que é só do modo ao vivo (o *prompt* `live_session`, o recurso
+  `live://state` e o parágrafo das instruções) é **removido** no stdio, pela
+  bandeira `live` do `Shared`, nunca acrescentado no modo ao vivo (D5192). As
+  instruções do modo ao vivo são as do stdio concatenadas com
+  `text/live-instructions.md`: o *snapshot* do stdio não pode mudar (D5121).
+  Recurso que repete uma ferramenta chama a ferramenta pelo `call_async`, para
+  não duplicar limites, bloqueio online nem `window_unavailable` (D5197).
+- Ferramenta que grava estudo avisa a janela: quem dispara é o
+  `dispatch::call_async`, pelo `WindowBridge::study_written`, olhando o
+  `CATALOG` e o `study_id` dos argumentos (D5193). É um `try_send` que descarta
+  o sinal quando a fila está cheia, porque roda dentro da chamada (D5196). Na
+  janela, a releitura preserva a posição pelo caminho de lances em SAN, cai no
+  nó mais fundo que ainda exista e **nunca** substitui uma partida com
+  alterações não salvas (D5194, D5195).
 
 ## `stdout` é do protocolo
 - No transporte stdio, **toda** linha de `stdout` é uma mensagem JSON-RPC.
@@ -17,12 +77,13 @@ Formato do estudo: `docs/formatos/estudo-mychess.md`.
   que já captura `stdin`/`stdout`/`stderr`.
 
 ## Camadas
-- `mychess-mcp` é casca e adaptador. A lógica das ferramentas (catálogo,
+- `mychess-mcp-server` é adaptador. A lógica das ferramentas (catálogo,
   `ToolError`, parâmetros e resultados, tabela de famílias do bloqueio online,
   `specs` e `call`) mora em `mychess_app::llm_tools` (M10-3a, D4905),
   compartilhada com o assistente do app (ADR 0021); o crate não tem mais
   `tools/` nem `error.rs`, e o que fica aqui é a adaptação (`protocol/`), o
-  `runtime::guard` (lê o marcador), a caixa de areia e a CLI. Ferramenta nova
+  `runtime::guard` (lê o marcador) e a caixa de areia; a CLI saiu para a casca
+  (ver acima). Ferramenta nova
   entra em `llm_tools`, com a ligação em `protocol/server.rs`. Ferramenta que
   precisa de estado ou é assíncrona (engine) usa `ToolContext` e `call_async`
   (M10-3e, D5000); o servidor monta o contexto em `Config::tool_context`, e o
@@ -34,8 +95,10 @@ Formato do estudo: `docs/formatos/estudo-mychess.md`.
   `annotate` (`decide`, `apply_actions`, `PositionEval`, `format_score_text`),
   `analysis` (formatação) e `online::read_marker`. **Proibidos:** `AppState`,
   `update`, `Message`, `Effect`, `perform` e qualquer tipo de interface.
-- Tipos do `rmcp` só em `src/protocol/`. As ferramentas recebem e devolvem
-  tipos próprios (`serde` + `schemars::JsonSchema`).
+- Tipos do `rmcp` só em `mychess-mcp-server/src/protocol/` e no transporte do
+  hospedeiro (`mychess-mcp/src/serve.rs` e, na M10-2, o servidor HTTP da GUI).
+  As ferramentas recebem e devolvem tipos próprios (`serde` +
+  `schemars::JsonSchema`).
 
 ## Confira a API do `rmcp` fixado
 O `rmcp` lança versões a cada poucas semanas e o protocolo mudou na revisão
@@ -77,6 +140,9 @@ Antes de usar uma macro ou um tipo, confira na versão do `Cargo.lock`:
   mensagens de erro.
 - Nenhuma rede sem `--allow-network`. Nunca leia o token do Lichess, o
   chaveiro ou a seção `[online]` das preferências.
+- O token do modo ao vivo (`LiveToken`) nunca sai em log, erro, `Debug` ou
+  *snapshot*: só no cabeçalho `Authorization` do cliente e no `mcp-live.toml`
+  (`0600`). Comparação em tempo constante (`subtle`), nunca `==`.
 
 ## Assincronia
 - Trabalho bloqueante (bancos, PGN, arquivos de estudo, tablebase local) em

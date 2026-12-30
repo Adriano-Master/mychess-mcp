@@ -24,6 +24,10 @@ use super::review::NAME as REVIEW_NAME;
 use super::study::{
     CREATE_NAME as STUDY_CREATE_NAME, GET_NAME as STUDY_GET_NAME, LIST_NAME as STUDY_LIST_NAME,
 };
+use super::window::{
+    BOARD_SHOW_NAME, GAME_OPEN_NAME, PANE_SHOW_NAME, STATE_NAME as WINDOW_STATE_NAME,
+    STUDY_OPEN_NAME,
+};
 use crate::online::Family;
 
 /// How a tool relates to the online lock.
@@ -69,6 +73,13 @@ pub const FAMILIES: &[(&str, Rule)] = &[
     (REVIEW_NAME, Rule::Always(Family::Engines)),
     (STATUS_NAME, Rule::Free),
     (CANCEL_NAME, Rule::Free),
+    // The whole window group is assistance during an online game (D5122):
+    // reading what the window shows is reading the position being played.
+    (WINDOW_STATE_NAME, Rule::Always(Family::Window)),
+    (BOARD_SHOW_NAME, Rule::Always(Family::Window)),
+    (STUDY_OPEN_NAME, Rule::Always(Family::Window)),
+    (GAME_OPEN_NAME, Rule::Always(Family::Window)),
+    (PANE_SHOW_NAME, Rule::Always(Family::Window)),
 ];
 
 /// The family `tool` belongs to for a call with these `arguments`, if any.
@@ -90,6 +101,17 @@ pub fn family_for(tool: &str, arguments: Option<&Map<String, Value>>) -> Option<
 mod tests {
     use super::*;
     use crate::llm_tools::CATALOG;
+
+    #[test]
+    fn every_window_tool_is_in_the_window_family() {
+        for name in crate::llm_tools::window::NAMES {
+            assert_eq!(
+                family_for(name, None),
+                Some(Family::Window),
+                "{name} is not locked during an online game (D5122)"
+            );
+        }
+    }
 
     fn args(json: &str) -> Map<String, Value> {
         serde_json::from_str(json).expect("json object")

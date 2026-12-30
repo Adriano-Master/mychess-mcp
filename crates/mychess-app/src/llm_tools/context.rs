@@ -17,6 +17,7 @@ use super::error::{ErrorCode, ToolError};
 use super::export::WriteTarget;
 use super::jobs::Jobs;
 use super::pool::EnginePool;
+use super::window::WindowBridge;
 use crate::shared::SharedEco;
 use crate::study::StudyStore;
 
@@ -388,6 +389,7 @@ pub struct ToolContext {
     studies: Option<StudyStore>,
     annotator: Option<String>,
     write_target: Option<Arc<dyn WriteTarget>>,
+    window: Option<Arc<dyn WindowBridge>>,
     read_only: bool,
     jobs: Jobs,
 }
@@ -415,6 +417,7 @@ impl ToolContext {
             studies: None,
             annotator: None,
             write_target: None,
+            window: None,
             read_only: false,
             jobs: Jobs::new(),
         }
@@ -522,6 +525,22 @@ impl ToolContext {
     pub fn with_studies(mut self, studies: Option<StudyStore>) -> ToolContext {
         self.studies = studies;
         self
+    }
+
+    /// The same context over `window`, the bridge the live mode uses to
+    /// reach the MyChess window (spec M10-2, D5170). Only a host that has a
+    /// window sets it.
+    #[must_use]
+    pub fn with_window(mut self, window: Arc<dyn WindowBridge>) -> ToolContext {
+        self.window = Some(window);
+        self
+    }
+
+    /// The bridge to the MyChess window, when the host has one. Without it
+    /// every `window` tool answers `window_unavailable`.
+    #[must_use]
+    pub fn window(&self) -> Option<Arc<dyn WindowBridge>> {
+        self.window.clone()
     }
 
     /// The same context writing through `target`, which decides where a tool

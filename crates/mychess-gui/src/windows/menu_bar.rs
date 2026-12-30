@@ -1448,6 +1448,13 @@ fn tools_menu(app: &AppState, ui: &UiState) -> MenuSpec {
         Action::EboardDialog,
         Some(Message::Ui(UiMessage::Action(Action::EboardDialog))),
     ));
+    // Spec M10-2d: the live mode, the window as an MCP server.
+    entries.push(keyed(
+        app,
+        "menu-tools-live",
+        Action::LiveDialog,
+        Some(Message::Ui(UiMessage::Action(Action::LiveDialog))),
+    ));
     push_pane_entries(&mut entries, app, ui);
     // Spec M5-7b: the ECO browser.
     entries.push(item(
@@ -1885,7 +1892,9 @@ fn icon_for(key: &str) -> Option<Icon> {
         "menu-tools-annotate" => Icon::Annotate,
         "menu-file-load-spelling" | "menu-file-reload-spelling" => Icon::Load,
         // Online.
-        "menu-online-connect" | "menu-online-fics" | "menu-tools-eboard" => Icon::Connect,
+        "menu-online-connect" | "menu-online-fics" | "menu-tools-eboard" | "menu-tools-live" => {
+            Icon::Connect
+        }
         "menu-online-challenge" => Icon::Challenge,
         "menu-online-incoming" => Icon::Inbox,
         "menu-online-arena" | "menu-online-arena-create" => Icon::Trophy,
@@ -2171,6 +2180,7 @@ mod tests {
                 "menu-tools-start-engine#3",
                 "menu-tools-toggle-analysis",
                 "menu-tools-eboard",
+                "menu-tools-live",
                 "group:menu-group-analysis-windows",
                 "menu-tools-analysis-window",
                 "menu-tools-graph",

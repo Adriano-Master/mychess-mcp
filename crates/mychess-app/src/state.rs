@@ -52,6 +52,7 @@ mod games_export_flow;
 mod graph_flow;
 mod header_search_flow;
 mod list_flow;
+mod live_flow;
 mod maintenance_flow;
 mod manual_flow;
 mod merge_flow;
@@ -430,6 +431,9 @@ pub struct AppState {
     pub fics: Box<crate::fics::FicsState>,
     /// The game browser, when open (slice 4e).
     pub browser: Option<crate::bases::BrowserState>,
+    /// The live mode: the window calls that wait for work the controller
+    /// started, and which study chapter the window holds (spec M10-2).
+    pub live: crate::live::LiveState,
     /// Names seen in this session, for autocompletion.
     pub names: NameBook,
     /// The opening book, if one is loaded.
@@ -512,6 +516,7 @@ impl Default for AppState {
             online: Box::default(),
             fics: Box::default(),
             browser: None,
+            live: crate::live::LiveState::default(),
             names: NameBook::default(),
             eco_book: None,
             collection: None,
@@ -635,6 +640,9 @@ pub fn update(state: &mut AppState, message: Message) -> Vec<Effect> {
     // The cursor before the message, for the sound of what it did (D2803).
     let sound_mark = state.sound_mark();
     effects.extend(update_body(state, message));
+    // A window call of the live mode that waited for this message is
+    // answered here, whatever path the body took (spec M10-2, D5178).
+    state.live_settle(&mut effects);
     if let Some(mark) = sound_mark {
         state.sound_watch(mark, &mut effects);
     }
@@ -751,6 +759,7 @@ fn update_body(state: &mut AppState, message: Message) -> Vec<Effect> {
         Message::Charts(message) => state.charts_message(message, &mut effects),
         Message::PieceTracker(message) => state.piece_tracker_message(message, &mut effects),
         Message::Eboard(message) => state.eboard_message(message, &mut effects),
+        Message::Live(message) => state.live_message(message, &mut effects),
         Message::Sound(message) => state.sound_message(message, &mut effects),
         Message::OpeningTrainer(message) => state.opening_message(message, &mut effects),
         Message::Play(message) => state.play_message(message, &mut effects),

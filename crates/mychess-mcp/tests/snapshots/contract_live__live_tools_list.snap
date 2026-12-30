@@ -1,0 +1,338 @@
+---
+source: crates/mychess-mcp/tests/contract_live.rs
+expression: "serde_json::to_string_pretty(&listed).expect(\"json\")"
+---
+[
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Show a position on the board"
+    },
+    "name": "board_show",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Put moves in a chapter"
+    },
+    "name": "chapter_add_moves",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Annotate nodes of a chapter"
+    },
+    "name": "chapter_annotate",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add a chapter"
+    },
+    "name": "chapter_create",
+    "title": null
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Edit a chapter"
+    },
+    "name": "chapter_edit",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Read one game"
+    },
+    "name": "db_get_game",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Describe a database"
+    },
+    "name": "db_info",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List the databases"
+    },
+    "name": "db_list",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Page through a search"
+    },
+    "name": "db_results",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Search games by their headers"
+    },
+    "name": "db_search_header",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Search games by a sequence of moves"
+    },
+    "name": "db_search_moves",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Search games by a ready-made pattern"
+    },
+    "name": "db_search_pattern",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Search games by position"
+    },
+    "name": "db_search_position",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Probe the endgame tablebases"
+    },
+    "name": "endgame_probe",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Analyze with an engine"
+    },
+    "name": "engine_analyze",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List the engines"
+    },
+    "name": "engine_list",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Open a game in the window"
+    },
+    "name": "game_open",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Review a game with an engine"
+    },
+    "name": "game_review",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Stop a job"
+    },
+    "name": "job_cancel",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Ask how a job is going"
+    },
+    "name": "job_status",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Validate moves"
+    },
+    "name": "moves_validate",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Explore the opening tree of a database"
+    },
+    "name": "opening_explore",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Identify the opening of a position"
+    },
+    "name": "opening_identify",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Find the novelty of a game in a database"
+    },
+    "name": "opening_novelty",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Show a pane of the window"
+    },
+    "name": "pane_show",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Profile a player in a database"
+    },
+    "name": "player_profile",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Describe a position"
+    },
+    "name": "position_describe",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create a study"
+    },
+    "name": "study_create",
+    "title": null
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Export a study to a PGN file"
+    },
+    "name": "study_export",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Read a study"
+    },
+    "name": "study_get",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List the studies"
+    },
+    "name": "study_list",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Open a study chapter in the window"
+    },
+    "name": "study_open",
+    "title": null
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "What the window shows"
+    },
+    "name": "window_state",
+    "title": null
+  }
+]

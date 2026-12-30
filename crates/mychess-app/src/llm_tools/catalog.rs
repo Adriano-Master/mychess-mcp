@@ -4,7 +4,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use super::{chapter, db, endgame, engine, export, jobs, opening, position, review, study};
+use super::{chapter, db, endgame, engine, export, jobs, opening, position, review, study, window};
 
 /// Longest text summary of a result, in bytes (D4733).
 pub const MAX_SUMMARY_BYTES: usize = 2048;
@@ -30,11 +30,16 @@ pub enum Group {
     Db,
     /// Game review and jobs (slice e).
     Review,
+    /// The window of MyChess: only the live mode has it (spec M10-2,
+    /// D5115). An empty [`Exposure::toolsets`] never includes this group
+    /// (D5171): a host without a window must not publish tools every call
+    /// would answer `window_unavailable`.
+    Window,
 }
 
 impl Group {
     /// Every group, in catalog order.
-    pub const ALL: [Group; 7] = [
+    pub const ALL: [Group; 8] = [
         Group::Position,
         Group::Engine,
         Group::Study,
@@ -42,6 +47,7 @@ impl Group {
         Group::Endgame,
         Group::Db,
         Group::Review,
+        Group::Window,
     ];
 
     /// The name used on the command line.
@@ -55,6 +61,7 @@ impl Group {
             Group::Endgame => "endgame",
             Group::Db => "db",
             Group::Review => "review",
+            Group::Window => "window",
         }
     }
 }
@@ -73,10 +80,13 @@ pub struct UnknownGroup(pub String);
 impl FromStr for Group {
     type Err = UnknownGroup;
 
-    /// Parses the exact name [`Group::as_str`] returns.
+    /// Parses the exact name [`Group::as_str`] returns, except
+    /// [`Group::Window`]: no command line selects the window group, because
+    /// having a window is what turns it on (D5171).
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         Group::ALL
             .into_iter()
+            .filter(|group| *group != Group::Window)
             .find(|group| group.as_str() == text)
             .ok_or_else(|| UnknownGroup(text.to_owned()))
     }
@@ -238,6 +248,34 @@ pub const CATALOG: &[ToolInfo] = &[
         group: Group::Review,
         writes: false,
     },
+    // The window group (spec M10-2 section 6.2). Showing a position or a
+    // pane changes what the user sees, not a file, so none of them writes:
+    // `--read-only` keeps them (D5171).
+    ToolInfo {
+        name: window::STATE_NAME,
+        group: Group::Window,
+        writes: false,
+    },
+    ToolInfo {
+        name: window::BOARD_SHOW_NAME,
+        group: Group::Window,
+        writes: false,
+    },
+    ToolInfo {
+        name: window::STUDY_OPEN_NAME,
+        group: Group::Window,
+        writes: false,
+    },
+    ToolInfo {
+        name: window::GAME_OPEN_NAME,
+        group: Group::Window,
+        writes: false,
+    },
+    ToolInfo {
+        name: window::PANE_SHOW_NAME,
+        group: Group::Window,
+        writes: false,
+    },
 ];
 
 /// Which tools `tools/list` shows and `tools/call` accepts (D4736).
@@ -251,10 +289,29 @@ pub struct Exposure {
 
 impl Exposure {
     /// Whether `tool` is exposed.
+    ///
+    /// [`Group::Window`] is the one group the "empty means all" rule leaves
+    /// out: only a host that named it (the window itself) publishes the
+    /// window tools (D5171).
     #[must_use]
     pub fn allows(&self, tool: &ToolInfo) -> bool {
-        (self.toolsets.is_empty() || self.toolsets.contains(&tool.group))
-            && !(self.read_only && tool.writes)
+        let in_set = if tool.group == Group::Window {
+            self.toolsets.contains(&Group::Window)
+        } else {
+            self.toolsets.is_empty() || self.toolsets.contains(&tool.group)
+        };
+        in_set && !(self.read_only && tool.writes)
+    }
+
+    /// The same exposure with the window tools added (the live mode).
+    #[must_use]
+    pub fn with_window(mut self) -> Exposure {
+        if self.toolsets.is_empty() {
+            self.toolsets = Group::ALL.to_vec();
+        } else if !self.toolsets.contains(&Group::Window) {
+            self.toolsets.push(Group::Window);
+        }
+        self
     }
 
     /// The names of the exposed tools, in catalog order.
@@ -400,7 +457,16 @@ mod tests {
     #[test]
     fn group_names_round_trip_through_from_str() {
         for group in Group::ALL {
-            assert_eq!(group.as_str().parse::<Group>(), Ok(group));
+            if group == Group::Window {
+                // The window group is not nameable on a command line: having
+                // a window is what turns it on (D5171).
+                assert_eq!(
+                    group.as_str().parse::<Group>(),
+                    Err(UnknownGroup("window".to_owned()))
+                );
+            } else {
+                assert_eq!(group.as_str().parse::<Group>(), Ok(group));
+            }
         }
         assert_eq!(
             "nothing".parse::<Group>(),

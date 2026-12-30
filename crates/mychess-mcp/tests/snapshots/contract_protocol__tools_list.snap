@@ -4162,6 +4162,16 @@ expression: "serde_json::to_string_pretty(&tools).expect(\"json\")"
               "const": "cancelled",
               "description": "The request was cancelled.",
               "type": "string"
+            },
+            {
+              "const": "window_unavailable",
+              "description": "The MyChess window has not what the tool asks for: no study open, a\ndatabase that is not open, a pane that does not exist, or no window\nat all.",
+              "type": "string"
+            },
+            {
+              "const": "timeout",
+              "description": "The window did not answer within the time the live mode allows.",
+              "type": "string"
             }
           ]
         },

@@ -228,6 +228,7 @@ fn the_tools_menu_keeps_engines_analysis_openings_and_annotation_after_m9_7() {
             "item:menu-tools-start-engine#3",
             "item:menu-tools-toggle-analysis",
             "item:menu-tools-eboard",
+            "item:menu-tools-live",
             "group:menu-group-analysis-windows",
             "item:menu-tools-analysis-window",
             "item:menu-tools-graph",

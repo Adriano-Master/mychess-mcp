@@ -64,7 +64,7 @@ fn home_with_bases(scratch: &Path) -> PathBuf {
 fn config_for(scratch: &Path) -> Config {
     let cli =
         Cli::try_parse_from(["mychess-mcp", "--home", &scratch.to_string_lossy()]).expect("parse");
-    Config::resolve(&cli, LayoutInputs::default())
+    Config::resolve(&cli.options(), LayoutInputs::default())
 }
 
 async fn call(

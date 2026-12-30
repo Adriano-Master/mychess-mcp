@@ -131,6 +131,9 @@ impl AppState {
                 return;
             }
             Action::ManageEngines => Message::Engine(EngineMessage::OpenDialog),
+            // The dialog of the live mode is the state's own, because what it
+            // shows (status and session log) lives here (spec M10-2, D5181).
+            Action::LiveDialog => Message::Live(crate::live::LiveMessage::SetDialogOpen(true)),
             Action::ToggleEngineAnalysis => Message::Engine(EngineMessage::ToggleMainAnalysis),
             Action::ToggleEvalBar => Message::EvalBar(EvalBarMessage::ToggleBar),
             Action::ToggleTrafficLights => Message::EvalBar(EvalBarMessage::ToggleTrafficLights),

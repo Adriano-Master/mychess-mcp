@@ -596,8 +596,9 @@ mod tests {
                 Some("menu-group-annotation")
             ]
         );
-        // Engines, three starts, the toggle and the electronic board.
-        assert_eq!(tools[0].buttons.len(), 6);
+        // Engines, three starts, the toggle, the electronic board and the
+        // live MCP server (M10-2d).
+        assert_eq!(tools[0].buttons.len(), 7);
         // The menus without group entries use separators: untitled groups.
         let game = all
             .iter()

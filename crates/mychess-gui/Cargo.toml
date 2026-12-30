@@ -18,6 +18,10 @@ path = "src/main.rs"
 [dependencies]
 mychess-app.workspace = true
 mychess-core.workspace = true
+# Live mode (M10-2, ADR 0022 decision 6): the window hosts the MCP server over
+# local HTTP. The single exception to "the GUI only knows `mychess-app` and
+# `mychess-core`", written down in `ALLOWED_DEPS` and `docs/arquitetura.md`.
+mychess-mcp-server = { workspace = true, features = ["http"] }
 iced.workspace = true
 iced_aw = { workspace = true, features = ["menu"] }
 fluent-bundle.workspace = true

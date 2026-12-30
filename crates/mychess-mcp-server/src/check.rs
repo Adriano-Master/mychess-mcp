@@ -202,7 +202,12 @@ fn tablebase_and_eco(out: &mut String, config: &Config, problems: &mut Vec<Strin
 /// The exposed tools, the online-game marker and the log file.
 fn tools(out: &mut String, config: &Config, problems: &mut Vec<String>) {
     let groups: Vec<String> = if config.exposure.toolsets.is_empty() {
-        Group::ALL.iter().map(ToString::to_string).collect()
+        // Empty means every group but the window one, which needs a window.
+        Group::ALL
+            .iter()
+            .filter(|group| **group != Group::Window)
+            .map(ToString::to_string)
+            .collect()
     } else {
         config
             .exposure
@@ -225,11 +230,17 @@ fn tools(out: &mut String, config: &Config, problems: &mut Vec<String>) {
     if names.is_empty() {
         problems.push("no tool is exposed: --toolsets and --read-only leave nothing".to_owned());
     }
+    // The window group is not this host's: `--check` belongs to a server
+    // without a window, so the total counts the tools it could serve (D5171).
+    let total = CATALOG
+        .iter()
+        .filter(|tool| tool.group != Group::Window)
+        .count();
     let _ = writeln!(
         out,
         "Tools exposed ({} of {}): {}",
         names.len(),
-        CATALOG.len(),
+        total,
         names.join(", ")
     );
     if config.online_lock_active() {
@@ -304,25 +315,22 @@ fn list_files(out: &mut String, dir: &Path, extensions: &[&str]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Cli;
-    use clap::Parser;
+    use crate::config::Options;
     use mychess_app::start::LayoutInputs;
 
-    fn config_for(home: &Path, extra: &[&str]) -> Config {
-        let mut args = vec![
-            "mychess-mcp".to_owned(),
-            "--home".to_owned(),
-            home.to_string_lossy().into_owned(),
-        ];
-        args.extend(extra.iter().map(|a| (*a).to_owned()));
-        let cli = Cli::try_parse_from(args).expect("parse");
-        Config::resolve(&cli, LayoutInputs::default())
+    fn config_for(home: &Path, tweak: impl FnOnce(&mut Options)) -> Config {
+        let mut options = Options {
+            home: Some(home.to_path_buf()),
+            ..Options::default()
+        };
+        tweak(&mut options);
+        Config::resolve(&options, LayoutInputs::default())
     }
 
     #[test]
     fn a_missing_folder_is_a_problem() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let (text, ok) = report(&config_for(dir.path(), &[]));
+        let (text, ok) = report(&config_for(dir.path(), |_| {}));
         assert!(!ok, "{text}");
         assert!(text.contains("DOES NOT EXIST"), "{text}");
         assert!(text.contains("PROBLEMS FOUND"));
@@ -335,7 +343,9 @@ mod tests {
         std::fs::create_dir_all(&databases).expect("mkdir");
         std::fs::write(databases.join("twic.SI4"), b"x").expect("write");
         std::fs::write(databases.join("notes.txt"), b"x").expect("write");
-        let (text, ok) = report(&config_for(dir.path(), &["--toolsets", "position"]));
+        let (text, ok) = report(&config_for(dir.path(), |o| {
+            o.toolsets = vec![Group::Position];
+        }));
         assert!(ok, "{text}");
         // The id the model names, the kind and the path with its root alias;
         // the file is not opened to say that much.
@@ -357,10 +367,12 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(dir.path().join("MyChess")).expect("mkdir");
         for group in Group::ALL {
-            let (text, _) = report(&config_for(dir.path(), &["--toolsets", group.as_str()]));
+            let (text, _) = report(&config_for(dir.path(), |o| o.toolsets = vec![group]));
             assert!(!text.contains("no tool is exposed"), "{group}: {text}");
         }
-        let (text, ok) = report(&config_for(dir.path(), &["--toolsets", "review"]));
+        let (text, ok) = report(&config_for(dir.path(), |o| {
+            o.toolsets = vec![Group::Review];
+        }));
         assert!(ok, "{text}");
         assert!(
             text.contains("Tools exposed (3 of 28): game_review, job_status, job_cancel"),
@@ -373,10 +385,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(dir.path().join("MyChess")).expect("mkdir");
         let eco = dir.path().join("missing.eco");
-        let (text, ok) = report(&config_for(
-            dir.path(),
-            &["--engine", "Nope", "--eco-file", &eco.to_string_lossy()],
-        ));
+        let (text, ok) = report(&config_for(dir.path(), |o| {
+            o.engine = Some("Nope".to_owned());
+            o.eco_file = Some(eco.clone());
+        }));
         assert!(!ok);
         assert!(
             text.contains("\"Nope\" is not an available engine"),

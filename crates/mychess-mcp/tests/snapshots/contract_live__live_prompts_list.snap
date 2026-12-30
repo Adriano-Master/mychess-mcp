@@ -1,0 +1,153 @@
+---
+source: crates/mychess-mcp/tests/contract_live.rs
+expression: "serde_json::to_string_pretty(&prompts).expect(\"json\")"
+---
+[
+  {
+    "name": "annotate_game",
+    "title": "Annotate a game",
+    "description": "Review a game with the engine and write the comments into a study.",
+    "arguments": [
+      {
+        "name": "base",
+        "description": "The `base_id` of the database the game is in (`db_list` shows them).",
+        "required": false
+      },
+      {
+        "name": "language",
+        "description": "The language of the comments (default: the language of the chat).",
+        "required": false
+      },
+      {
+        "name": "number",
+        "description": "The number of the game in that database, from 1.",
+        "required": false
+      },
+      {
+        "name": "pgn",
+        "description": "The game as PGN, instead of base and number.",
+        "required": false
+      },
+      {
+        "name": "seconds_per_move",
+        "description": "Seconds the engine spends on each position (default 1, at most 10).",
+        "required": false
+      }
+    ]
+  },
+  {
+    "name": "endgame_study",
+    "title": "Study an endgame",
+    "description": "Build a study of an endgame theme from the tablebases.",
+    "arguments": [
+      {
+        "name": "base",
+        "description": "The `base_id` of a database for practical examples.",
+        "required": false
+      },
+      {
+        "name": "fen",
+        "description": "A starting position as FEN, when the user has one in mind.",
+        "required": false
+      },
+      {
+        "name": "language",
+        "description": "The language of the study text (default: the language of the chat).",
+        "required": false
+      },
+      {
+        "name": "theme",
+        "description": "The theme: \"Lucena\", \"Philidor\", \"the square of the pawn\".",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "live_session",
+    "title": "Work in the open window",
+    "description": "Work on the game that is open in the MyChess window (live mode only).",
+    "arguments": [
+      {
+        "name": "language",
+        "description": "The language of what is written into a study or a comment.",
+        "required": false
+      },
+      {
+        "name": "task",
+        "description": "What the user wants done with the game that is open, in plain words.",
+        "required": false
+      }
+    ]
+  },
+  {
+    "name": "model_games",
+    "title": "Find model games",
+    "description": "Find the games of the user's database that answer a question.",
+    "arguments": [
+      {
+        "name": "base",
+        "description": "The `base_id` of the database to search (`db_list` shows them).",
+        "required": true
+      },
+      {
+        "name": "query",
+        "description": "What to look for, in plain words.",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "opening_study",
+    "title": "Study an opening",
+    "description": "Build a study of an opening from the user's database and engine.",
+    "arguments": [
+      {
+        "name": "base",
+        "description": "The `base_id` of the database to explore (`db_list` shows them).",
+        "required": false
+      },
+      {
+        "name": "depth",
+        "description": "How deep the lines go, in plies.",
+        "required": false
+      },
+      {
+        "name": "language",
+        "description": "The language of the study text (default: the language of the chat).",
+        "required": false
+      },
+      {
+        "name": "opening",
+        "description": "The opening: its name (\"Najdorf\") or its moves (\"1. e4 c5 2. Nf3 d6\").",
+        "required": true
+      },
+      {
+        "name": "side",
+        "description": "Whose repertoire the study is for: white or black.",
+        "required": false
+      }
+    ]
+  },
+  {
+    "name": "strategy_study",
+    "title": "Study a structure",
+    "description": "Build a study of a structure or theme from model games.",
+    "arguments": [
+      {
+        "name": "base",
+        "description": "The `base_id` of the database the model games come from.",
+        "required": true
+      },
+      {
+        "name": "language",
+        "description": "The language of the study text (default: the language of the chat).",
+        "required": false
+      },
+      {
+        "name": "theme",
+        "description": "The theme, as a pattern preset: `iqp`, `hanging_pawns`, `maroczy`.",
+        "required": true
+      }
+    ]
+  }
+]

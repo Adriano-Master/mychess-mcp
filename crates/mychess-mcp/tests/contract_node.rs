@@ -30,7 +30,7 @@ fn config_for(scratch: &Path, read_only: bool) -> Config {
         argv.push("--read-only".to_owned());
     }
     let cli = Cli::try_parse_from(argv).expect("parse");
-    Config::resolve(&cli, LayoutInputs::default())
+    Config::resolve(&cli.options(), LayoutInputs::default())
 }
 
 /// The error code of a call that failed, or a panic.

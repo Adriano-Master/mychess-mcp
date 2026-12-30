@@ -256,7 +256,8 @@ crates/
   mychess-app/        camada de aplicação, sem GUI (estado, casos de uso, efeitos)
   mychess-gui/        aplicativo desktop (iced): binário `mychess`
   mychess-cli/        ferramenta de linha de comando para bancos
-  mychess-mcp/        servidor MCP para assistentes de IA externos: binário `mychess-mcp` (em construção)
+  mychess-mcp-server/ servidor MCP para assistentes de IA externos, como biblioteca (em construção)
+  mychess-mcp/        casca do servidor MCP por stdio: binário `mychess-mcp`
 xtask/                automação do workspace (cargo xtask ...)
 docs/                 arquitetura, decisões (ADRs), formatos, mapa do Scid
 reference/            código do Scid vs PC para consulta (não versionado)
@@ -352,6 +353,19 @@ executável; caminhos saem com apelido de raiz (`home:Databases/twic.si4`).
 (lances, nomes, comentários das partidas consultadas). O servidor nunca lê o
 token do Lichess, o chaveiro nem a seção `[online]` das preferências, e sem
 `--allow-network` não acessa a internet.
+
+**Modo ao vivo (a janela como servidor).** O `mychess-mcp` lê os mesmos
+arquivos, mas não sabe o que está aberto na janela. Em **Ferramentas > Servidor
+MCP ao vivo...** o próprio MyChess passa a servir, por HTTP em `127.0.0.1`, com
+cinco ferramentas a mais (`window_state`, `board_show`, `study_open`,
+`game_open`, `pane_show`), um recurso `live://state` e o registro do que o
+assistente fez na sessão. O diálogo mostra o endereço, o token e um trecho de
+configuração pronto para copiar. Enquanto o modo está ligado, **o MyChess fica
+escutando numa porta do seu computador**: só um cliente com o token desta
+execução lê ou muda a janela (pedido sem token, de outra máquina ou de uma
+página de navegador é recusado), o token nunca é gravado nem registrado, e
+fechar o programa desliga o servidor
+([ADR 0022](docs/adr/0022-modo-ao-vivo-mcp-http.md)).
 
 O capítulo [LLMs e MCP](assets/manual/pt-BR/15-llms-e-mcp.md) do manual explica
 o mesmo passo a passo, com a solução dos problemas mais comuns.

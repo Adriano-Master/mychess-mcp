@@ -40,6 +40,14 @@ pub enum Family {
     /// The AI assistant: opening it, sending a message and trying again
     /// (spec M10-3, D4945). Everything it does is assistance.
     Assistant,
+    /// The `window` tools of the live mode (spec M10-2, D5117 and D5122):
+    /// reading what the window shows is reading the position of the game.
+    ///
+    /// No [`Message`] belongs to this family: it exists for the tools of
+    /// `llm_tools::window`, which the live flow refuses itself so that the
+    /// client hears `online_lock` instead of waiting for the deadline
+    /// (D5176).
+    Window,
 }
 
 /// The family of help `message` asks for, or `None` when it is allowed
@@ -201,6 +209,11 @@ pub fn family_of(message: &Message) -> Option<Family> {
         | Message::Sound(_)
         // The electronic board is an input device, like the mouse (spec M8-10, D2735).
         | Message::Eboard(_)
+        // A window call of the live mode is not dropped here: the whole
+        // `window` group is locked during an online game (D5122), but the
+        // live flow refuses it itself, so the client hears `online_lock`
+        // instead of waiting out the deadline (D5176).
+        | Message::Live(_)
         | Message::Prefs(_)
         | Message::AnswerDiscard(_)
         | Message::AnswerOverwrite(_)
@@ -436,7 +449,10 @@ fn action_family(action: Action) -> Option<Family> {
         | Action::TournamentEngines
         | Action::OnlineConnect
         | Action::OnlineSeek
-        | Action::EboardDialog => None,
+        | Action::EboardDialog
+        // The live mode answers the window calls itself, the online lock
+        // included, so its action is not assistive either (D5176).
+        | Action::LiveDialog => None,
     }
 }
 

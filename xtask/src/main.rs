@@ -84,15 +84,23 @@ const ALLOWED_DEPS: &[(&str, &[&str])] = &[
             "mychess-llm",
         ],
     ),
-    ("mychess-gui", &["mychess-app", "mychess-core"]),
+    // The GUI also hosts the MCP server in live mode (M10-2, ADR 0022 decision
+    // 6): `mychess-mcp-server` is the single exception to "the GUI only knows
+    // `mychess-app` and `mychess-core`". Nothing depends on the GUI.
+    (
+        "mychess-gui",
+        &["mychess-app", "mychess-core", "mychess-mcp-server"],
+    ),
     (
         "mychess-cli",
         &["mychess-core", "mychess-pgn", "mychess-db", "mychess-book"],
     ),
-    // Shell of the MCP server (M10, ADR 0020, D4701): domain crates and the pure
-    // modules of `mychess-app`, never the MVU machinery (`.claude/rules/mcp.md`).
+    // The MCP server as a library (M10-2a, ADR 0022, D4701): domain crates and
+    // the pure modules of `mychess-app`, never the MVU machinery
+    // (`.claude/rules/mcp.md`). Hosted by `mychess-mcp` (stdio) and by the GUI
+    // (live mode).
     (
-        "mychess-mcp",
+        "mychess-mcp-server",
         &[
             "mychess-core",
             "mychess-pgn",
@@ -103,6 +111,9 @@ const ALLOWED_DEPS: &[(&str, &[&str])] = &[
             "mychess-app",
         ],
     ),
+    // Shell of the MCP server (M10, ADR 0020): command line, log and stdio.
+    // `mychess-app` only for the rotating log file (D5048).
+    ("mychess-mcp", &["mychess-mcp-server", "mychess-app"]),
 ];
 
 /// Location of the read-only Scid vs PC sources, relative to the workspace root.

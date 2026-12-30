@@ -197,6 +197,8 @@ pub enum ActiveDialog {
     Fics,
     /// The electronic board window (spec M8-10c).
     Eboard,
+    /// The "MCP live server" window (spec M10-2d).
+    Live,
     /// The "Configure report" dialog (spec M4-10, D2100).
     ReportConfig,
     /// "Save the mask?" (spec M5-4c, D1817).
@@ -328,6 +330,8 @@ impl ActiveDialog {
             Some(ActiveDialog::HeaderSearch)
         } else if ui.eboard.is_some() {
             Some(ActiveDialog::Eboard)
+        } else if app.live.dialog_open() {
+            Some(ActiveDialog::Live)
         } else if app.sound_dialog_open() {
             Some(ActiveDialog::Sound)
         } else if app.fics().window_open {
@@ -476,6 +480,7 @@ impl ActiveDialog {
             ActiveDialog::Fics => crate::windows::fics_dialog::FICS_BOX_ID,
             ActiveDialog::FicsConfirm => crate::windows::fics_dialog::FICS_CONFIRM_BOX_ID,
             ActiveDialog::Eboard => crate::windows::eboard_dialog::EBOARD_BOX_ID,
+            ActiveDialog::Live => crate::windows::live_dialog::LIVE_BOX_ID,
             ActiveDialog::MaskPrompt => mask_dialogs::MASK_PROMPT_BOX_ID,
             ActiveDialog::MaskFillLine => mask_dialogs::MASK_FILL_BOX_ID,
             ActiveDialog::MaskComment => mask_dialogs::MASK_COMMENT_BOX_ID,
@@ -1471,6 +1476,8 @@ impl DialogUi {
                 self.eboard = None;
                 Outcome::default()
             }
+            // Esc closes the window; the mode keeps serving (D5108).
+            ActiveDialog::Live => Outcome::send(crate::windows::live_dialog::cancel_message()),
             ActiveDialog::MaskPrompt => self.mask.escape(MaskDialog::Prompt),
             ActiveDialog::MaskFillLine => self.mask.escape(MaskDialog::FillLine),
             ActiveDialog::MaskComment => self.mask.escape(MaskDialog::Comment),
@@ -1575,6 +1582,7 @@ impl DialogUi {
             | ActiveDialog::Appearance
             // The fields of these send their own lines; Enter does nothing.
             | ActiveDialog::Eboard
+            | ActiveDialog::Live
             | ActiveDialog::Fics
             | ActiveDialog::EcoClassify => Outcome::default(),
             // Resigning is deliberate: the safe answer is the default.

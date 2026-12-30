@@ -61,6 +61,15 @@ pub enum ErrorCode {
     CorruptFile,
     /// The request was cancelled.
     Cancelled,
+    // The two codes of the live mode (spec M10-2, D5124). The text of these
+    // comments reaches the model in the schema of the error body: it says
+    // what the code means, not where it was decided.
+    /// The MyChess window has not what the tool asks for: no study open, a
+    /// database that is not open, a pane that does not exist, or no window
+    /// at all.
+    WindowUnavailable,
+    /// The window did not answer within the time the live mode allows.
+    Timeout,
 }
 
 impl ErrorCode {
@@ -90,6 +99,8 @@ impl ErrorCode {
             Self::Io => "io",
             Self::CorruptFile => "corrupt_file",
             Self::Cancelled => "cancelled",
+            Self::WindowUnavailable => "window_unavailable",
+            Self::Timeout => "timeout",
         }
     }
 }

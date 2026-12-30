@@ -1,30 +1,28 @@
-//! MCP server of MyChess (`mychess-mcp`, milestone M10, spec
-//! `docs/specs/m10-1-servidor-mcp.md`, ADR 0020).
+//! Shell of the MyChess MCP server (`mychess-mcp`, milestone M10, spec
+//! `docs/specs/m10-1-servidor-mcp.md`, ADRs 0020 and 0022).
 //!
 //! The binary speaks the Model Context Protocol over stdio so that an LLM
-//! client (Claude Code, Claude Desktop...) can use MyChess: describe positions,
-//! validate moves and, in later slices, author studies, run engines and search
-//! databases. It is a shell, a peer of `mychess-gui` and `mychess-cli`: it
-//! uses the domain crates and the pure modules of `mychess-app`, never the MVU
-//! machinery (`AppState`, `update`, `Message`, `Effect`, `perform`).
+//! client (Claude Code, Claude Desktop...) can use MyChess: describe
+//! positions, validate moves, author studies, run engines and search
+//! databases. It is a shell, a peer of `mychess-gui` and `mychess-cli`:
+//! nothing depends on it.
 //!
-//! Slice a (this one) contains the foundation: [`config`] (command line and
-//! the MyChess folder), [`check`] (`--check`), [`sandbox`] (file access),
-//! [`runtime::guard`] (the online-game lock marker) and the `rmcp` adapter in
-//! [`protocol`]. The tools themselves (catalog, errors, `position_describe`,
-//! `moves_validate`) live in `mychess_app::llm_tools`, shared with the in-app
-//! assistant (ADR 0021).
+//! The server itself is `mychess-mcp-server`, shared with the live mode of the
+//! window (ADR 0022). What is left here is the host's own job: the command
+//! line ([`cli`]), the log ([`logging`]) and the stdio transport ([`serve`]).
 //!
-//! `stdout` belongs to the protocol: nothing in this crate writes to it except
-//! `--check` (see [`check`]). Log with `tracing`.
+//! `stdout` belongs to the protocol: nothing writes to it except `--check`
+//! (see `main.rs`). Log with `tracing`.
 
-pub mod check;
-pub mod config;
+pub mod cli;
 pub mod logging;
-pub mod protocol;
-pub mod runtime;
-pub mod sandbox;
-pub mod text;
+pub mod serve;
 
-pub use config::{Cli, Config};
-pub use protocol::{MyChessServer, ServeError, serve_stdio};
+pub use cli::{Cli, GroupArg};
+pub use serve::serve_stdio;
+
+// The server's own surface, re-exported so the binary and the contract tests
+// name one crate.
+pub use mychess_mcp_server::{
+    Config, MyChessServer, Options, ServeError, check, config, protocol, runtime, sandbox, text,
+};

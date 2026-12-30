@@ -16,15 +16,15 @@ name = "mychess-mcp"
 path = "src/main.rs"
 
 [dependencies]
-mychess-core.workspace = true
+# The server itself: tool adapter, sandbox and configuration (ADR 0022). This
+# crate is only the shell around it: command line, logging and stdio.
+mychess-mcp-server.workspace = true
+# Only for `logging::LogFile`, the rotating log file shared with the app
+# (D5048): the shell owns the `tracing` subscriber, the server library does not.
 mychess-app.workspace = true
-rmcp = { workspace = true, features = ["server", "macros", "transport-io"] }
-schemars.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-anyhow.workspace = true
+rmcp = { workspace = true, features = ["server", "transport-io"] }
 clap.workspace = true
+anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync", "time"] }
@@ -38,7 +38,10 @@ mychess-db.workspace = true
 # The stub tables of the `endgame_probe` tests (tests only; the server itself
 # reaches the tablebases through `mychess-app`).
 mychess-tablebase = { workspace = true, features = ["testing"] }
+# The contract tests drive the server through its own types.
+mychess-core.workspace = true
 rmcp = { workspace = true, features = ["client"] }
+serde_json.workspace = true
 tempfile.workspace = true
 pretty_assertions.workspace = true
 insta.workspace = true

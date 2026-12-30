@@ -4,7 +4,7 @@ use rmcp::ErrorData;
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Serialize;
 
-use mychess_app::llm_tools::{CallError, ErrorCode, ToolError};
+use mychess_app::llm_tools::{CallError, ErrorCode, ToolError, ToolOutput};
 
 /// The result of a failed tool: `isError: true`, a short text and the
 /// [`ToolErrorBody`](mychess_app::llm_tools::ToolErrorBody) as `structuredContent`.
@@ -31,6 +31,29 @@ pub(super) fn respond<T: Serialize>(
         }
         Err(CallError::Tool(error)) => Ok(error_result(&error)),
         // `CallError` is non-exhaustive: an unknown kind is still a tool error.
+        Err(_) => Ok(error_result(&ToolError::new(
+            ErrorCode::Io,
+            "the tool failed for an unknown reason",
+        ))),
+    }
+}
+
+/// Answers a window call of the live mode, whose result the window already
+/// built: its summary becomes the text and its JSON the `structuredContent`
+/// (spec M10-2, D5170).
+// The `Result` matches `respond` and the signature every `#[tool]` has: a
+// window answer cannot fail at the protocol level, but the routes return one.
+#[allow(clippy::unnecessary_wraps)]
+pub(super) fn respond_output(
+    outcome: Result<ToolOutput, CallError>,
+) -> Result<CallToolResult, ErrorData> {
+    match outcome {
+        Ok(output) => {
+            let mut result = CallToolResult::success(vec![ContentBlock::text(output.summary)]);
+            result.structured_content = Some(output.structured);
+            Ok(result)
+        }
+        Err(CallError::Tool(error)) => Ok(error_result(&error)),
         Err(_) => Ok(error_result(&ToolError::new(
             ErrorCode::Io,
             "the tool failed for an unknown reason",

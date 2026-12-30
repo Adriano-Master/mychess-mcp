@@ -56,6 +56,7 @@ pub mod header_search_dialog;
 pub mod header_search_text;
 pub mod import_file_dialog;
 pub mod layout;
+pub mod live_dialog;
 pub mod main_window;
 pub mod maintenance;
 pub mod manual;

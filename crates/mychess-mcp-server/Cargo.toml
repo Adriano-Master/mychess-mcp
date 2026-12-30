@@ -1,0 +1,77 @@
+[package]
+name = "mychess-mcp-server"
+description = "MCP (Model Context Protocol) server of MyChess as a library: tool adapter, sandbox and configuration, hosted by the mychess-mcp binary (stdio) and by the MyChess window (live mode, local HTTP)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "mychess_mcp_server"
+path = "src/lib.rs"
+
+[features]
+default = []
+# The Streamable HTTP transport of the live mode (M10-2, ADR 0022). Off by
+# default so the stdio binary does not pay for `tower`, `http` and the rest.
+http = [
+    "rmcp/transport-streamable-http-server",
+    "dep:bytes",
+    "dep:http",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:ring",
+    "dep:subtle",
+    "dep:toml",
+    "dep:zeroize",
+    "tokio/net",
+    "tokio/io-util",
+]
+
+[dependencies]
+mychess-core.workspace = true
+mychess-app.workspace = true
+rmcp = { workspace = true, features = ["server", "macros"] }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+# Only the live mode (feature `http`).
+bytes = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
+http-body-util = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true }
+hyper-util = { workspace = true, optional = true }
+# The session token: the random bytes (`ring`) and the comparison that does
+# not leak which byte differed (`subtle`).
+ring = { workspace = true, optional = true }
+subtle = { workspace = true, optional = true }
+# The presentation file `mcp-live.toml`.
+toml = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+pretty_assertions.workspace = true
+# The in-process client of the live-mode tests (feature `http`).
+rmcp = { workspace = true, features = [
+    "client",
+    "transport-streamable-http-client",
+    "transport-streamable-http-client-reqwest",
+] }
+# The `rmcp` client transport builds a `reqwest` client, which refuses to be
+# built before a `rustls` provider is installed, even for plain HTTP.
+rustls.workspace = true
+# The sweep that proves no log line carries the token.
+tracing-subscriber.workspace = true
+# The edge-defence tests write the requests by hand, byte by byte: a client
+# library would not let a request go out without a `Host` header.
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+
+[lints]
+workspace = true

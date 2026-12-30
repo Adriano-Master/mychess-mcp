@@ -475,13 +475,31 @@ async fn toolsets_and_read_only_filter_the_list_and_the_calls() {
 #[test]
 fn the_router_and_the_catalog_agree() {
     let server = MyChessServer::new(&Config::default());
+    // The window group needs a window, which this host has not (D5171).
     let mut catalog: Vec<String> = mychess_app::llm_tools::CATALOG
         .iter()
+        .filter(|t| t.group != Group::Window)
         .map(|t| t.name.to_owned())
         .collect();
     catalog.sort();
     let mut routed = server.tool_names();
     routed.sort();
+    assert_eq!(routed, catalog);
+}
+
+/// A host with a window routes the five tools of the live mode as well
+/// (spec M10-2, D5170).
+#[test]
+fn a_server_with_a_window_routes_the_window_group() {
+    let hub = std::sync::Arc::new(mychess_app::live::LiveHub::new());
+    let server = MyChessServer::with_window(&Config::default(), hub);
+    let mut routed = server.tool_names();
+    routed.sort();
+    let mut catalog: Vec<String> = mychess_app::llm_tools::CATALOG
+        .iter()
+        .map(|t| t.name.to_owned())
+        .collect();
+    catalog.sort();
     assert_eq!(routed, catalog);
 }
 

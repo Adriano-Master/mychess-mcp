@@ -21,7 +21,7 @@ fn main() -> ExitCode {
     // `--help`, `--version` and wrong options end here with clap's own exit
     // code (clap prints help and version to stdout; no server is started).
     let cli = Cli::parse();
-    let config = Config::from_cli(&cli);
+    let config = Config::from_options(&cli.options());
 
     if cli.check {
         let (text, ok) = check::report(&config);

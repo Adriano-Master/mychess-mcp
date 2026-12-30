@@ -102,6 +102,58 @@ Feche e abra o Claude Desktop. No Windows, `command` é o caminho completo do ex
 
 Outros clientes de MCP usam arquivos parecidos. A sintaxe exata muda com o tempo: confira na documentação do cliente. O MyChess fala o protocolo pela entrada e saída padrão (*stdio*), que é o que praticamente todo cliente de computador usa.
 
+## O modo ao vivo
+
+Os dois jeitos acima rodam o `mychess-mcp`, que é um programa à parte: ele lê
+os mesmos arquivos, mas não faz ideia do que está aberto na sua janela. O **modo
+ao vivo** é o contrário — quem serve é o próprio MyChess, enquanto ele está
+aberto, e o modelo passa a enxergar a partida que você está vendo.
+
+Para ligar, abra **Ferramentas > Servidor MCP ao vivo...** e marque a opção de
+servir esta janela. O MyChess abre uma porta em `127.0.0.1`, gera um token só
+para esta execução e mostra no diálogo o endereço, o token (escondido, com botão
+de copiar) e um trecho de configuração pronto para o cliente:
+
+```json
+{
+  "mcpServers": {
+    "mychess": {
+      "type": "http",
+      "url": "http://127.0.0.1:51234/mcp",
+      "headers": { "Authorization": "Bearer COLE-O-TOKEN-AQUI" }
+    }
+  }
+}
+```
+
+**Atenção:** enquanto o modo está ligado, o MyChess fica escutando numa porta do
+seu computador. Só um cliente que tenha o token desta sessão consegue ler ou
+mudar a janela: pedido sem token, vindo de outra máquina ou de uma página de
+navegador é recusado antes de qualquer trabalho. Mesmo assim, ligue o modo só
+quando for usá-lo. Fechar o programa desliga o servidor e apaga o arquivo de
+apresentação; desligar e ligar de novo gera outro token, e o trecho de
+configuração precisa ser copiado outra vez.
+
+Ligado o modo, o modelo ganha cinco ferramentas a mais, do grupo `window`:
+ver o que está aberto, com a partida, o estudo e os painéis
+(`window_state`), pôr o tabuleiro numa posição (`board_show`), abrir um estudo
+e um capítulo (`study_open`), abrir uma partida de um banco já aberto
+(`game_open`) e mostrar um painel pelo nome (`pane_show`). Nenhuma delas aceita
+caminho de arquivo, e `board_show` só muda a posição mostrada, nunca os lances
+da sua partida. O mesmo conteúdo do `window_state` também sai como recurso, em
+`live://state`, para os clientes que preferem recurso a ferramenta.
+
+O diálogo mostra ainda o registro do que o assistente fez nesta sessão, com uma
+linha por chamada e as recusas, e um aviso quando a janela muda por ordem dele.
+Se o capítulo de estudo aberto na janela for alterado por uma ferramenta, o
+MyChess relê o arquivo e mantém a sua posição (ou vai ao nó mais próximo que
+ainda exista). Uma partida que você alterou e ainda não salvou **nunca** é
+substituída: a releitura é descartada, o arquivo no disco fica com o que o
+modelo escreveu e você o vê ao abrir o capítulo de novo.
+
+Durante uma partida online o grupo `window` é recusado inteiro, como as
+ferramentas de engine.
+
 ## Opções da linha de comando
 
 As mais usadas:
@@ -151,7 +203,7 @@ Se preferir que nada seja gravado, use `--read-only`: as ferramentas de escrita 
 
 ## Fluxos prontos
 
-O servidor também oferece cinco **fluxos** (os *prompts* do protocolo), roteiros curtos para tarefas inteiras: estudar uma abertura (`opening_study`), anotar uma partida (`annotate_game`), estudar um final (`endgame_study`), estudar uma estrutura de peões (`strategy_study`) e achar partidas modelo (`model_games`). No cliente eles aparecem como comandos de barra, com o nome do servidor junto; o formato exato depende do cliente.
+O servidor também oferece cinco **fluxos** (os *prompts* do protocolo), roteiros curtos para tarefas inteiras: estudar uma abertura (`opening_study`), anotar uma partida (`annotate_game`), estudar um final (`endgame_study`), estudar uma estrutura de peões (`strategy_study`) e achar partidas modelo (`model_games`). No modo ao vivo há um sexto, `live_session`, que explica ao modelo que do outro lado existe uma janela aberta. No cliente eles aparecem como comandos de barra, com o nome do servidor junto; o formato exato depende do cliente.
 
 Cada fluxo manda o modelo conferir tudo com as ferramentas e terminar dizendo o que gravou e o que ficou sem confirmar. Você pode fazer o mesmo pedido com as suas palavras; o fluxo só economiza a explicação.
 

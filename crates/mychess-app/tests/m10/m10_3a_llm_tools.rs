@@ -310,7 +310,9 @@ proptest! {
 
 #[test]
 fn specs_list_every_catalog_tool_in_catalog_order() {
-    let specs = llm_tools::specs(&Exposure::default());
+    // The window group needs a window: an empty `toolsets` leaves it out
+    // (spec M10-2, D5171).
+    let specs = llm_tools::specs(&Exposure::default().with_window());
     let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
     let expected: Vec<&str> = CATALOG.iter().map(|t| t.name).collect();
     assert_eq!(names, expected);
@@ -457,16 +459,25 @@ fn describe_full_is_evaluation_and_the_rest_is_free() {
 
 #[test]
 fn group_round_trips_and_rejects_unknown_text() {
-    assert_eq!(Group::ALL.len(), 7);
+    assert_eq!(Group::ALL.len(), 8);
     for g in Group::ALL {
-        assert_eq!(g.as_str().parse::<Group>(), Ok(g));
         assert_eq!(g.to_string(), g.as_str());
+        if g == Group::Window {
+            // No command line names the window group: having a window is
+            // what turns it on (spec M10-2, D5171).
+            assert_eq!(
+                g.as_str().parse::<Group>(),
+                Err(llm_tools::UnknownGroup("window".to_owned()))
+            );
+        } else {
+            assert_eq!(g.as_str().parse::<Group>(), Ok(g));
+        }
     }
     let names: Vec<&str> = Group::ALL.iter().map(|g| g.as_str()).collect();
     assert_eq!(
         names,
         [
-            "position", "engine", "study", "opening", "endgame", "db", "review"
+            "position", "engine", "study", "opening", "endgame", "db", "review", "window"
         ]
     );
     for bad in [

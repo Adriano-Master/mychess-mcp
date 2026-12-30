@@ -300,7 +300,7 @@ fn parse<T: DeserializeOwned>(arguments: &Value) -> Result<T, ToolError> {
     })
 }
 
-fn game_error(error: &GameError) -> ToolError {
+pub(crate) fn game_error(error: &GameError) -> ToolError {
     ToolError::new(
         ErrorCode::NotAvailable,
         format!("the game cannot do that: {error}"),
@@ -318,7 +318,7 @@ fn clip_text(text: &str, max_bytes: usize) -> (String, bool) {
     (text[..end].to_owned(), true)
 }
 
-fn side_name(pos: &Position) -> &'static str {
+pub(crate) fn side_name(pos: &Position) -> &'static str {
     if pos.turn() == mychess_core::Color::White {
         "white"
     } else {
@@ -334,7 +334,7 @@ fn legal_san(pos: &Position) -> Vec<String> {
 }
 
 /// Reads one move token (tolerant SAN, then UCI) in `pos`.
-fn read_move(pos: &Position, token: &str) -> Result<Move, &'static str> {
+pub(crate) fn read_move(pos: &Position, token: &str) -> Result<Move, &'static str> {
     if token.chars().count() > MAX_TOKEN_CHARS {
         return Err("the move text is too long");
     }
@@ -370,7 +370,7 @@ fn illegal_move(pos: &Position, index: usize, token: &str, reason: &str) -> Tool
 
 /// The node reached by following `tokens` from the root through existing
 /// moves.
-fn resolve_path(game: &Game, tokens: &[String]) -> Result<NodeId, ToolError> {
+pub(crate) fn resolve_path(game: &Game, tokens: &[String]) -> Result<NodeId, ToolError> {
     if tokens.len() > MAX_PATH {
         return Err(ToolError::new(
             ErrorCode::LimitExceeded,
@@ -402,7 +402,7 @@ fn clip_token(token: &str) -> String {
 }
 
 /// The SAN of each node of `nodes` (a path from the first move).
-fn san_path(game: &Game, nodes: &[NodeId]) -> Result<Vec<String>, ToolError> {
+pub(crate) fn san_path(game: &Game, nodes: &[NodeId]) -> Result<Vec<String>, ToolError> {
     nodes
         .iter()
         .map(|&node| {

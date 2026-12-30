@@ -1,4 +1,6 @@
-//! The five prompts of the server (spec M10-1 section 7, D4737).
+//! The prompts of the server: five on every host, plus `live_session` where
+//! there is a window (spec M10-1 section 7, D4737; spec M10-2 section 7,
+//! D5119).
 //!
 //! A prompt is a flow the user starts from their client (in Claude Code it
 //! shows up as a slash command). The text is English, written in
@@ -25,6 +27,8 @@ pub const ENDGAME_STUDY: &str = include_str!("../text/prompts/endgame-study.md")
 pub const STRATEGY_STUDY: &str = include_str!("../text/prompts/strategy-study.md");
 /// The text of `model_games`.
 pub const MODEL_GAMES: &str = include_str!("../text/prompts/model-games.md");
+/// The text of `live_session`, the prompt only the live mode offers.
+pub const LIVE_SESSION: &str = include_str!("../text/prompts/live-session.md");
 
 /// At most this many characters of one argument reach the message: an
 /// argument is user text, and a prompt is not a place for a whole PGN
@@ -40,6 +44,11 @@ pub const NAMES: [&str; 5] = [
     "strategy_study",
     "model_games",
 ];
+
+/// The prompt only a host with a window offers (spec M10-2, D5119). A server
+/// without one takes its route out, exactly as it does with the `window`
+/// tools.
+pub const LIVE_NAME: &str = "live_session";
 
 /// Arguments of `opening_study`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -120,6 +129,16 @@ pub struct ModelGamesArgs {
     pub query: String,
     /// The `base_id` of the database to search (`db_list` shows them).
     pub base: String,
+}
+
+/// Arguments of `live_session`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LiveSessionArgs {
+    /// What the user wants done with the game that is open, in plain words.
+    pub task: Option<String>,
+    /// The language of what is written into a study or a comment.
+    pub language: Option<String>,
 }
 
 /// One argument as the user filled it in.
@@ -225,6 +244,20 @@ impl ModelGamesArgs {
     }
 }
 
+impl LiveSessionArgs {
+    /// The message the prompt answers with.
+    #[must_use]
+    pub fn message(&self) -> String {
+        message(
+            LIVE_SESSION,
+            &[
+                ("task", self.task.as_deref()),
+                ("language", self.language.as_deref()),
+            ],
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +270,7 @@ mod tests {
             ENDGAME_STUDY,
             STRATEGY_STUDY,
             MODEL_GAMES,
+            LIVE_SESSION,
         ] {
             assert!(
                 text.contains("Never state a"),

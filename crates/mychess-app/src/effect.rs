@@ -134,8 +134,31 @@ pub enum Effect {
     PieceTracker(crate::piece_tracker::PieceTrackerEffect),
     /// Connects, sends to or ends the session of the electronic board, or
     /// lists the serial ports; answers with an
-    /// [`EboardMessage`](crate::eboard::EboardMessage) (spec M8-10).
+    /// [`EboardMessage`](crate::eboard::EboardEffect) (spec M8-10).
     Eboard(crate::eboard::EboardEffect),
+    /// Delivers the answer of a window call to the client that is waiting
+    /// for it (spec M10-2, D5102); answers
+    /// [`LiveMessage::Ack`](crate::live::LiveMessage::Ack).
+    Live(crate::live::LiveEffect),
+    /// Asks the front-end to show a pane, which only it can do: the visible
+    /// panes are its own state (spec M10-2, D5177). Nothing comes back; the
+    /// answer of `pane_show` is sent by `update` itself.
+    ShowPane(crate::prefs::PaneKind),
+    /// Asks the front-end to open the local MCP socket of the live mode,
+    /// which only it can do: the server crate is the front-end's dependency,
+    /// not this one's (ADR 0022, D5180). Answers
+    /// [`LiveMessage::Started`](crate::live::LiveMessage::Started) or
+    /// [`LiveMessage::StartFailed`](crate::live::LiveMessage::StartFailed).
+    StartLiveServer {
+        /// The port to bind; `0` lets the system choose.
+        port: u16,
+        /// The browser origins the user allows.
+        allowed_origins: Vec<String>,
+    },
+    /// Asks the front-end to close that socket, answer `cancelled` to the
+    /// pending window calls and delete the presentation file; answers
+    /// [`LiveMessage::Stopped`](crate::live::LiveMessage::Stopped).
+    StopLiveServer,
     /// Plays a sound or reads the sounds folder; answers with a
     /// [`SoundMessage`](crate::sound::SoundMessage) (spec M8-11).
     Sound(crate::sound::SoundEffect),
@@ -1063,6 +1086,9 @@ impl Effect {
             Effect::PickFile(_)
                 | Effect::ReadClipboard(_)
                 | Effect::WriteClipboard(_)
+                | Effect::ShowPane(_)
+                | Effect::StartLiveServer { .. }
+                | Effect::StopLiveServer
                 | Effect::Exit
         )
     }
@@ -1127,6 +1153,7 @@ async fn perform_inner(effect: Effect) -> Message {
         Effect::Charts(effect) => crate::charts::perform(effect).await,
         Effect::PieceTracker(effect) => crate::piece_tracker::perform(effect).await,
         Effect::Eboard(effect) => crate::eboard::perform(effect).await,
+        Effect::Live(effect) => crate::live::perform(effect).await,
         Effect::Sound(effect) => crate::sound::perform(effect).await,
         Effect::OpeningTrainer(effect) => crate::opening_trainer::perform(effect).await,
         Effect::Mask(effect) => crate::tree::perform_mask(effect).await,
@@ -1267,6 +1294,9 @@ async fn perform_inner(effect: Effect) -> Message {
         Effect::PickFile(_)
         | Effect::ReadClipboard(_)
         | Effect::WriteClipboard(_)
+        | Effect::ShowPane(_)
+        | Effect::StartLiveServer { .. }
+        | Effect::StopLiveServer
         | Effect::Exit => Message::HostEffectNotHandled,
         Effect::ScanPgn { request, source } => {
             let path = match &source {

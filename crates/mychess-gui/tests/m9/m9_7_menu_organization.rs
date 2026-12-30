@@ -243,6 +243,7 @@ fn statistics_and_tools_menus_hold_the_commands_the_spec_names() {
                         "menu-tools-start-engine#3",
                         "menu-tools-toggle-analysis",
                         "menu-tools-eboard",
+                        "menu-tools-live",
                     ],
                 ),
                 (

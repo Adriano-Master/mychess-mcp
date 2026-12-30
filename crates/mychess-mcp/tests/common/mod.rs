@@ -58,6 +58,29 @@ pub(crate) async fn connect_default() -> Client {
     connect(&Config::default(), true).await
 }
 
+/// Connects a client to a server that has a window, as the live mode does
+/// (spec M10-2). The hub answers nothing on its own: what the live snapshots
+/// need is the shape of the server, not a running window.
+#[allow(dead_code, reason = "only the live contract test uses it")]
+pub(crate) async fn connect_live(hub: std::sync::Arc<mychess_app::live::LiveHub>) -> Client {
+    let (server_end, client_end) = tokio::io::duplex(1 << 20);
+    let server = MyChessServer::with_window(&Config::default(), hub);
+    tokio::spawn(async move {
+        if let Ok(running) = server.serve(server_end).await {
+            drop(running.waiting().await);
+        }
+    });
+    TestClient
+        .serve_with_lifecycle(
+            client_end,
+            ClientLifecycleMode::Discover {
+                preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+            },
+        )
+        .await
+        .expect("client connects with server/discover")
+}
+
 pub(crate) fn args(value: &Value) -> Map<String, Value> {
     value.as_object().cloned().expect("object")
 }

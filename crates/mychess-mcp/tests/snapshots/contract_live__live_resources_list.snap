@@ -1,0 +1,21 @@
+---
+source: crates/mychess-mcp/tests/contract_live.rs
+expression: "serde_json::to_string_pretty(&resources).expect(\"json\")"
+---
+[
+  {
+    "uri": "mychess://guides/annotation",
+    "name": "annotation-guide",
+    "title": "Annotation guide",
+    "description": "How to annotate a study: the glyphs (NAGs) the tools accept, the colours of arrows and squares, what a comment may hold, and the rule that moves inside a comment are written in English SAN.",
+    "mimeType": "text/markdown",
+    "size": 2900
+  },
+  {
+    "uri": "live://state",
+    "name": "window-state",
+    "title": "State of the MyChess window",
+    "description": "What the open MyChess window is showing: the headers of the game, the position, the size of the main line, whether there are unsaved changes, the open databases and the visible panels. The same answer window_state gives, for clients that prefer a resource to a tool.",
+    "mimeType": "application/json"
+  }
+]

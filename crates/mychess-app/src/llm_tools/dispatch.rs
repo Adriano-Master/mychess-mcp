@@ -36,6 +36,9 @@ use super::review::{self, GameReviewParams, ReviewStarted};
 use super::study::{
     self, StudyCreateParams, StudyCreated, StudyGetParams, StudyListParams, StudyListing, StudyView,
 };
+use super::window::{
+    self, BoardShowParams, GameOpenParams, PaneShowParams, StudyOpenParams, WindowStateParams,
+};
 
 /// Longest part of a `serde_json` message that goes into an error, in characters.
 const MAX_SERDE_MESSAGE_CHARS: usize = 300;
@@ -75,6 +78,7 @@ fn input_schema<T: JsonSchema>() -> Value {
     value
 }
 
+#[allow(clippy::too_many_lines)] // one flat match over every tool reads best
 fn spec_of(name: &str) -> Option<ToolSpec> {
     let (description, schema) = match name {
         position::DESCRIBE_NAME => (
@@ -156,6 +160,26 @@ fn spec_of(name: &str) -> Option<ToolSpec> {
         review::NAME => (review::DESCRIPTION, input_schema::<GameReviewParams>()),
         jobs::STATUS_NAME => (jobs::STATUS_DESCRIPTION, input_schema::<JobStatusParams>()),
         jobs::CANCEL_NAME => (jobs::CANCEL_DESCRIPTION, input_schema::<JobCancelParams>()),
+        window::STATE_NAME => (
+            window::STATE_DESCRIPTION,
+            input_schema::<WindowStateParams>(),
+        ),
+        window::BOARD_SHOW_NAME => (
+            window::BOARD_SHOW_DESCRIPTION,
+            input_schema::<BoardShowParams>(),
+        ),
+        window::STUDY_OPEN_NAME => (
+            window::STUDY_OPEN_DESCRIPTION,
+            input_schema::<StudyOpenParams>(),
+        ),
+        window::GAME_OPEN_NAME => (
+            window::GAME_OPEN_DESCRIPTION,
+            input_schema::<GameOpenParams>(),
+        ),
+        window::PANE_SHOW_NAME => (
+            window::PANE_SHOW_DESCRIPTION,
+            input_schema::<PaneShowParams>(),
+        ),
         _ => return None,
     };
     debug_assert!(description.chars().count() <= MAX_DESCRIPTION_CHARS);
@@ -181,7 +205,7 @@ fn invalid_arguments(message: String) -> ToolError {
     ToolError::new(ErrorCode::InvalidArguments, message)
 }
 
-fn parse_arguments<T: DeserializeOwned>(arguments: &Value) -> Result<T, ToolError> {
+pub(crate) fn parse_arguments<T: DeserializeOwned>(arguments: &Value) -> Result<T, ToolError> {
     // A call without arguments is an empty object, as in MCP.
     let empty = Value::Object(serde_json::Map::new());
     let arguments = if arguments.is_null() {
@@ -200,7 +224,7 @@ fn parse_arguments<T: DeserializeOwned>(arguments: &Value) -> Result<T, ToolErro
 
 /// Refuses a `moves` array above [`position::MAX_MOVES`] before it is copied
 /// into typed parameters, with the error the later validation would give.
-fn check_moves_ceiling(arguments: &Value) -> Result<(), ToolError> {
+pub(crate) fn check_moves_ceiling(arguments: &Value) -> Result<(), ToolError> {
     if let Some(Value::Array(moves)) = arguments.get("moves") {
         position::check_move_count(moves.len())?;
     }
@@ -277,6 +301,10 @@ pub fn call(name: &str, arguments: &Value) -> Result<ToolOutput, CallError> {
 pub fn needs_context(name: &str, arguments: &Value) -> bool {
     // A `node` names a position inside a study, which only the host can read.
     if arguments.get("node").is_some_and(|node| !node.is_null()) {
+        return true;
+    }
+    // Every window tool goes through the bridge of the context (D5170).
+    if window::is_window_tool(name) {
         return true;
     }
     matches!(
@@ -408,11 +436,26 @@ pub async fn call_async(
             let result = endgame::probe(ctx, &params).await?;
             Ok(output_of(&result, EndgameReport::summary)?)
         }
-        review::NAME => {
-            let params: GameReviewParams = parse_arguments(arguments)?;
-            let result = review::review(ctx, &params).await?;
-            Ok(output_of(&result, ReviewStarted::summary)?)
+        review::NAME | jobs::STATUS_NAME | jobs::CANCEL_NAME => {
+            review_async(ctx, name, arguments).await
         }
+        name if window::is_window_tool(name) => window_async(ctx, name, arguments).await,
+        _ => study_async(ctx, name, arguments).await,
+    }
+}
+
+/// The game review and the two tools that follow it: they are the only ones
+/// that answer with a job instead of the work itself.
+///
+/// # Errors
+///
+/// As [`call_async`].
+async fn review_async(
+    ctx: &ToolContext,
+    name: &str,
+    arguments: &Value,
+) -> Result<ToolOutput, CallError> {
+    match name {
         jobs::STATUS_NAME => {
             let params: JobStatusParams = parse_arguments(arguments)?;
             let result = ctx.jobs().status(&params).await?;
@@ -423,8 +466,68 @@ pub async fn call_async(
             let result = ctx.jobs().cancel(&params)?;
             Ok(output_of(&result, JobCancelled::summary)?)
         }
-        _ => call_study_async(ctx, name, arguments).await,
+        _ => {
+            let params: GameReviewParams = parse_arguments(arguments)?;
+            let result = review::review(ctx, &params).await?;
+            Ok(output_of(&result, ReviewStarted::summary)?)
+        }
     }
+}
+
+/// A study tool, plus the signal that tells a window holding the chapter to
+/// read it again when the call wrote something (spec M10-2, D5114).
+///
+/// # Errors
+///
+/// As [`call_async`].
+async fn study_async(
+    ctx: &ToolContext,
+    name: &str,
+    arguments: &Value,
+) -> Result<ToolOutput, CallError> {
+    let answer = call_study_async(ctx, name, arguments).await;
+    if answer.is_ok() {
+        note_study_written(ctx, name, arguments);
+    }
+    answer
+}
+
+/// Tells the window that a study was written, so a window holding one of its
+/// chapters reads it again (spec M10-2, D5114).
+///
+/// It runs after a successful call only, and only for a tool the catalogue
+/// marks as writing: a read of a study changes nothing to reload.
+fn note_study_written(ctx: &ToolContext, name: &str, arguments: &Value) {
+    let Some(window) = ctx.window() else {
+        return;
+    };
+    if !CATALOG.iter().any(|tool| tool.name == name && tool.writes) {
+        return;
+    }
+    if let Some(study_id) = arguments.get("study_id").and_then(Value::as_str) {
+        window.study_written(study_id);
+    }
+}
+
+/// Hands a window tool to the bridge of the context, or reports that this
+/// host has no window (spec M10-2, D5170).
+///
+/// The arguments are not parsed here: the window parses them itself, so one
+/// place decides what a window call means.
+async fn window_async(
+    ctx: &ToolContext,
+    name: &str,
+    arguments: &Value,
+) -> Result<ToolOutput, CallError> {
+    let Some(window) = ctx.window() else {
+        return Err(ToolError::new(
+            ErrorCode::WindowUnavailable,
+            "This tool only works inside the MyChess window, and this server has none.",
+        )
+        .with_hint("Use the tools of the other groups, which do not need the window.")
+        .into());
+    };
+    Ok(window.call(name, arguments.clone()).await?)
 }
 
 /// The tools of the studies (spec 6.4), apart so that [`call_async`] stays
@@ -505,9 +608,14 @@ mod tests {
         }
     }
 
+    /// The exposure of the live mode: every group, the window one included.
+    fn everything() -> Exposure {
+        Exposure::default().with_window()
+    }
+
     #[test]
     fn the_sweep_every_catalog_tool_is_callable_specified_and_in_the_table() {
-        let published = specs(&Exposure::default());
+        let published = specs(&everything());
         for tool in CATALOG {
             assert!(
                 published.iter().any(|s| s.name == tool.name),
@@ -537,10 +645,7 @@ mod tests {
 
     #[test]
     fn every_catalog_tool_has_a_spec_in_catalog_order() {
-        let names: Vec<String> = specs(&Exposure::default())
-            .into_iter()
-            .map(|s| s.name)
-            .collect();
+        let names: Vec<String> = specs(&everything()).into_iter().map(|s| s.name).collect();
         let catalog: Vec<&str> = CATALOG.iter().map(|t| t.name).collect();
         assert_eq!(
             names, catalog,
@@ -604,13 +709,44 @@ mod tests {
                 "game_review",
                 "job_status",
                 "job_cancel"
+            ],
+            "an empty toolsets never publishes the window group (D5171)"
+        );
+        let window = Exposure {
+            toolsets: vec![super::super::Group::Window],
+            read_only: false,
+        };
+        let window_names: Vec<String> = specs(&window).into_iter().map(|s| s.name).collect();
+        assert_eq!(
+            window_names,
+            [
+                "window_state",
+                "board_show",
+                "study_open",
+                "game_open",
+                "pane_show"
             ]
         );
+        assert_eq!(specs(&everything()).len(), CATALOG.len());
+    }
+
+    #[tokio::test]
+    async fn a_window_tool_without_a_window_answers_window_unavailable() {
+        let ctx = ToolContext::new(
+            Vec::new(),
+            None,
+            crate::llm_tools::EngineLimits::default(),
+            crate::llm_tools::EnginePool::new(),
+        );
+        for tool in window::NAMES {
+            let answer = call_async(&ctx, tool, &json!({})).await;
+            assert_eq!(code(answer), ErrorCode::WindowUnavailable, "{tool}");
+        }
     }
 
     #[test]
     fn spec_schemas_are_plain_object_schemas() {
-        for spec in specs(&Exposure::default()) {
+        for spec in specs(&everything()) {
             assert_eq!(spec.input_schema["type"], "object", "{}", spec.name);
             assert!(spec.input_schema.get("title").is_none());
             assert!(spec.input_schema.get("description").is_none());

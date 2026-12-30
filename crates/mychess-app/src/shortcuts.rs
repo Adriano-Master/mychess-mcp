@@ -231,6 +231,9 @@ pub enum Action {
     /// Opens the window of the electronic board (spec M8-10, D2742; the
     /// front-end's business).
     EboardDialog,
+    /// Opens the window of the live mode (spec M10-2, D5181). It has no
+    /// default shortcut: the menu is the way in.
+    LiveDialog,
     /// Resigns the game of the user, in the mode that is on (spec M8-12,
     /// D3100; the front-end's business, it asks first like the buttons do).
     ResignGame,
@@ -424,6 +427,7 @@ const BASE_NAMES: &[(Action, &str, &str)] = &[
     ),
     (Action::OnlineSeek, "OnlineSeek", "action-online-seek"),
     (Action::EboardDialog, "EboardDialog", "action-eboard-dialog"),
+    (Action::LiveDialog, "LiveDialog", "action-live-dialog"),
     (Action::ResignGame, "ResignGame", "action-resign-game"),
     (Action::Rematch, "Rematch", "action-rematch"),
     (Action::OnlineArena, "OnlineArena", "action-online-arena"),

@@ -91,7 +91,7 @@ fn config_with_eco(scratch: &Path) -> Config {
         &eco.to_string_lossy(),
     ])
     .expect("parse");
-    Config::resolve(&cli, LayoutInputs::default())
+    Config::resolve(&cli.options(), LayoutInputs::default())
 }
 
 async fn call(

@@ -206,6 +206,7 @@ pub(super) fn load(text: &str) -> LoadedPreferences {
         fics: Box::new(read_fics(&root, &defaults.fics, &mut issues)),
         tablebase: Box::new(read_tablebase(&root, &defaults.tablebase, &mut issues)),
         assistant: Box::new(read_assistant(&root, &mut issues)),
+        live: read_live(&root, &mut issues),
         eboard: Box::new(read_eboard(&root, &defaults.eboard, &mut issues)),
         sound: Box::new(read_sound(&root, &defaults.sound, &mut issues)),
         engine_view: Box::new(read_engine_view(&root, &defaults.engine_view, &mut issues)),
@@ -788,6 +789,39 @@ fn read_assistant(root: &Table, issues: &mut Vec<PrefsIssue>) -> crate::assistan
         max_tool_rounds: number("max_tool_rounds", 1, 25, d.max_tool_rounds, issues),
         context_tokens: number("context_tokens", 2048, 262_144, d.context_tokens, issues),
         engine: sec.text("engine", &d.engine, issues),
+    }
+    .sanitized()
+}
+
+/// The `[live]` table of the live MCP mode (spec M10-2, D5160). Every value
+/// is optional; the defaults leave the mode off and no port open.
+fn read_live(root: &Table, issues: &mut Vec<PrefsIssue>) -> crate::live::LivePrefs {
+    use crate::live::LivePrefs;
+    let sec = Section::new(root, "live", issues);
+    let defaults = LivePrefs::default();
+    let allowed_origins = match sec.value("allowed_origins") {
+        None => defaults.allowed_origins.clone(),
+        Some(Value::Array(items)) => {
+            // An origin that is not text is dropped, with a remark.
+            if items.iter().any(|v| !v.is_str()) {
+                sec.invalid("allowed_origins", issues);
+            }
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        }
+        Some(_) => {
+            sec.invalid("allowed_origins", issues);
+            defaults.allowed_origins.clone()
+        }
+    };
+    LivePrefs {
+        enabled: sec.bool("enabled", defaults.enabled, issues),
+        port: sec
+            .int("port", 0, i64::from(u16::MAX), issues)
+            .map_or(defaults.port, |n| u16::try_from(n).unwrap_or(0)),
+        allowed_origins,
     }
     .sanitized()
 }
