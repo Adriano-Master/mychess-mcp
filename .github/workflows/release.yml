@@ -14,8 +14,9 @@
 # confere o SHA-256 (crates/mychess-app/src/engine_download/sources.rs).
 #
 # A base de exemplo dos seeds não está no repositório fora de dist/: este fluxo a
-# extrai do pacote alfa Linux já versionado em dist/ (veja packaging/README.md).
-# Sem ele, o job falha com uma mensagem clara.
+# extrai do pacote do Windows já versionado em dist/, o único que traz
+# MyChess/Databases/ (veja dist/LEIA-ME.md e packaging/README.md). Sem ele, o job
+# falha com uma mensagem clara.
 name: Release
 
 on:
@@ -43,12 +44,14 @@ jobs:
         run: |
           python3 -m pip install --user ziglang
           cargo install --locked cargo-zigbuild
-      - name: Reúne a base de exemplo a partir do pacote Linux versionado
+      - name: Reúne a base de exemplo a partir do pacote do Windows versionado
         run: |
           set -euo pipefail
-          archive="$(ls dist/MyChess-*-linux-x86_64.tar.gz | head -n 1)"
+          # O pacote do Windows é o que traz MyChess/Databases/; o do Linux leva
+          # os seeds já prontos em share/mychess/seeds/ (veja dist/LEIA-ME.md).
+          archive="$(ls dist/MyChess-*-windows-x86_64.zip | head -n 1)"
           mkdir -p "$RUNNER_TEMP/unpack" "$RUNNER_TEMP/data"
-          tar xzf "$archive" -C "$RUNNER_TEMP/unpack"
+          unzip -q "$archive" 'MyChess-*/MyChess/Databases/Carlsen.*' -d "$RUNNER_TEMP/unpack"
           src="$(ls -d "$RUNNER_TEMP"/unpack/MyChess-*/MyChess/Databases)"
           cp "$src"/Carlsen.* "$RUNNER_TEMP/data/"
       - name: Gera .tar.gz, .deb e AppImage

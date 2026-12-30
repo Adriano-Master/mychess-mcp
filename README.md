@@ -39,26 +39,30 @@ decisão do dono (veja o roteiro).
 
 ## Baixar e executar (alfa)
 
-Pacotes já compilados, versão **0.1.0-alpha**, só para x86-64 (64 bits), na
-[página da release](https://github.com/Adriano-Master/mychess/releases/tag/v0.1.0-alpha).
+Pacotes já compilados, versão **0.1.0-alpha** de **29/12/2026**, só para x86-64
+(64 bits), versionados na pasta [`dist/`](dist/) deste repositório. A
+[página da release](https://github.com/Adriano-Master/mychess/releases/tag/v0.1.0-alpha)
+ainda tem os de 26/12/2026, sem o modo ao vivo do servidor MCP.
 
 | Sistema | Pacote | Tamanho | SHA-256 |
 |---|---|---|---|
-| Linux (Debian, Ubuntu, Mint…) | [`mychess_0.1.0~alpha_amd64.deb`](https://github.com/Adriano-Master/mychess/releases/download/v0.1.0-alpha/mychess_0.1.0~alpha_amd64.deb) | 15,0 MiB | `d0a8149ffe33ccc42d26438b649029ffc81c849799235811873ba835185ca2b0` |
-| Linux (qualquer distribuição) | [`MyChess-0.1.0-alpha-x86_64.AppImage`](https://github.com/Adriano-Master/mychess/releases/download/v0.1.0-alpha/MyChess-0.1.0-alpha-x86_64.AppImage) | 19,7 MiB | `f27b53d5d6b11fb79a9092e825918e51f270aa672dfa7c0097b108c3ad4aebcf` |
-| Linux (pasta avulsa) | [`MyChess-0.1.0-alpha-linux-x86_64.tar.gz`](https://github.com/Adriano-Master/mychess/releases/download/v0.1.0-alpha/MyChess-0.1.0-alpha-linux-x86_64.tar.gz) | 20,3 MiB | `e8c1f5c3b942955d729ba279beed9aeecaaf2537d35361012d56d423b5ba53ce` |
-| Windows | [`MyChess-0.1.0-alpha-windows-x86_64.zip`](https://github.com/Adriano-Master/mychess/releases/download/v0.1.0-alpha/MyChess-0.1.0-alpha-windows-x86_64.zip) | 23,5 MiB | `b1afde0bdce10d15855ea7b5a9ac0964ca0fea1c9b181ccf19c9314f155b4555` |
+| Linux (Debian, Ubuntu, Mint…) | [`mychess_0.1.0~alpha_amd64.deb`](dist/mychess_0.1.0~alpha_amd64.deb) | 21,1 MiB | `57c8313810a40e19ad021e613a1957966476ac9fe06316a65d99109f209ab0a1` |
+| Linux (qualquer distribuição) | [`MyChess-0.1.0-alpha-x86_64.AppImage`](dist/MyChess-0.1.0-alpha-x86_64.AppImage) | 27,6 MiB | `bf775205c4893ab9b580744c4f8b95e6dc4799676d0f4bda3619a23ef152a7dc` |
+| Linux (pasta avulsa) | [`MyChess-0.1.0-alpha-linux-x86_64.tar.gz`](dist/MyChess-0.1.0-alpha-linux-x86_64.tar.gz) | 28,8 MiB | `5903bd63acb6bb11711ac28ae824c33bb7d0c5a0e5f4f22d3f0ae0d34dd33dcd` |
+| Windows | [`MyChess-0.1.0-alpha-windows-x86_64.zip`](dist/MyChess-0.1.0-alpha-windows-x86_64.zip) | 32,9 MiB | `60bafe13dc007943a65e8e9c801c66037887bf5bd1dc03c7cbb276c6e76bcc30` |
 
-Os hashes também estão no `SHA256SUMS.txt` da mesma release.
+Os hashes também estão em [`dist/SHA256SUMS.txt`](dist/SHA256SUMS.txt).
 
 > **Aviso (alfa):** o programa não passou por um teste manual completo. O pacote do
 > **Windows foi gerado por cross-compilação no Linux e NUNCA foi executado em um
-> Windows real**; os do Linux só foram abertos no ambiente em que foram compilados.
-> Os três pacotes do Linux são de 26/12/2026 e **substituem** os da primeira alfa, que
-> exigiam a glibc da máquina que os compilou (2.44) e nem iniciavam em outros sistemas
-> (`libm.so.6: version 'GLIBC_2.44' not found`). Relatos de problemas são muito
-> bem-vindos nas [issues](https://github.com/Adriano-Master/mychess/issues). Os
-> executáveis não são assinados.
+> Windows real**; dos do Linux só foi conferido que os executáveis iniciam
+> (`--version`) na máquina que os compilou. Os quatro pacotes são de 29/12/2026 e
+> **substituem** os anteriores: os da primeira alfa exigiam a glibc da máquina que os
+> compilou (2.44) e nem iniciavam em outros sistemas (`libm.so.6: version
+> 'GLIBC_2.44' not found`), e os de 26/12/2026 ainda não traziam o modo ao vivo do
+> servidor MCP. Relatos de problemas são muito bem-vindos nas
+> [issues](https://github.com/Adriano-Master/mychess/issues). Os executáveis não são
+> assinados.
 
 ### Linux
 Três formatos, o mesmo programa; escolha um:
@@ -105,7 +109,7 @@ cd MyChess-0.1.0-alpha-linux-x86_64
 
 ### O que vem nos pacotes
 
-**Linux (pacotes de 26/12/2026).** Vem o programa e dois exemplos pequenos. Na primeira
+**Linux (pacotes de 29/12/2026).** Vem o programa e dois exemplos pequenos. Na primeira
 execução o MyChess cria `~/MyChess` (`Databases`, `Books`, `Engine`) e copia para lá uma
 base de exemplo (`Databases/exemplo.si4`, 7818 partidas de Magnus Carlsen, só cabeçalhos
 e lances) e um livro de aberturas Polyglot (`Books/exemplo.bin`, gerado pelo próprio
@@ -120,7 +124,7 @@ padrão desses tipos, `uninstall` desfaz) — no `.deb` isso já vem feito pela 
 `--portable`, e as preferências, os dados e a pasta `MyChess` ficam dentro da pasta do
 programa; não funciona no AppImage, que é somente leitura.
 
-**Windows (zip inalterado desde a primeira alfa).** Funciona em **modo portátil** (traz o
+**Windows.** Funciona em **modo portátil** (traz o
 `portable.flag`): tudo fica dentro da pasta extraída. Em `MyChess/Databases/` vêm as bases
 `Capablanca` (599 partidas) e `Carlsen` (7818), cada uma com seus três arquivos
 `.si4/.sg4/.sn4` (mantenha-os juntos), e `SicilianNajdorf6Bg5.pgn` (33 298 partidas da

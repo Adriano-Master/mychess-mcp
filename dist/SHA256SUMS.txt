@@ -1,2 +1,4 @@
-01337284b7ee35542d21efc689751e1bc1d55b06e5630ec62432a16b30bf7660  MyChess-0.1.0-alpha-linux-x86_64.tar.gz
-b1afde0bdce10d15855ea7b5a9ac0964ca0fea1c9b181ccf19c9314f155b4555  MyChess-0.1.0-alpha-windows-x86_64.zip
+5903bd63acb6bb11711ac28ae824c33bb7d0c5a0e5f4f22d3f0ae0d34dd33dcd  MyChess-0.1.0-alpha-linux-x86_64.tar.gz
+bf775205c4893ab9b580744c4f8b95e6dc4799676d0f4bda3619a23ef152a7dc  MyChess-0.1.0-alpha-x86_64.AppImage
+57c8313810a40e19ad021e613a1957966476ac9fe06316a65d99109f209ab0a1  mychess_0.1.0~alpha_amd64.deb
+60bafe13dc007943a65e8e9c801c66037887bf5bd1dc03c7cbb276c6e76bcc30  MyChess-0.1.0-alpha-windows-x86_64.zip
